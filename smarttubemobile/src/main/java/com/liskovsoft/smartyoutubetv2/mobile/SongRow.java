@@ -1,5 +1,10 @@
 package com.liskovsoft.smartyoutubetv2.mobile;
 
+import android.content.Context;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
@@ -119,7 +124,7 @@ final class SongRow {
         h.number.setText(current ? "▶" : label);
         h.number.setTextColor(current ? ACCENT : NUMBER_COLOR); // las filas se reciclan: siempre se fija el color
         h.title.setTextColor(current ? ACCENT : TITLE_COLOR);
-        h.title.setText(songTitle(video));
+        h.title.setText(songTitle(h.itemView.getContext(), video));
         bindSubtitle(h.subtitle, video);
 
         long ms = video.getDurationMs();
@@ -145,16 +150,112 @@ final class SongRow {
      * «Hearts A Mess»). Si no empieza con el artista, o no queda texto, se devuelve el título tal cual.
      * Se calcula una vez al enlazar; sin regex.
      */
-    static CharSequence songTitle(Video video) {
-        return stripArtist(video.getTitle(), songSubtitle(video));
+    static CharSequence songTitle(Context context, Video video) {
+        return finishTitle(context, stripArtist(video.getTitle(), songSubtitle(video)));
     }
 
     /** Igual que songTitle, partiendo del título completo (con el de metadatos): mini reproductor y notificación. */
-    static CharSequence songTitleFull(Video video) {
-        return stripArtist(video.getTitleFull(), songSubtitle(video));
+    static CharSequence songTitleFull(Context context, Video video) {
+        return finishTitle(context, stripArtist(video.getTitleFull(), songSubtitle(video)));
     }
 
-    private static CharSequence stripArtist(String raw, String artist) {
+    private static final String[] WRAP_WORDS = {"official", "oficial", "video", "vídeo", "videoclip", "clip", "audio",
+            "lyric", "lyrics", "letra", "visualizer", "visualiser"};
+    private static final String[] WRAP_TOKENS = {"hd", "hq", "4k", "mv"}; // palabra completa
+    private static final String[] KEEP_WORDS = {"live", "en vivo", "directo", "remix", "acoustic", "acústic", "acustic",
+            "feat", "ft.", "version", "versión", "edit", "remaster", "cover", "instrumental", "karaoke", "slowed", "sped",
+            "extended"};
+
+    /**
+     * Quita las colas de envoltorio del final («(Official Video)», «[HD]», «| Official Music Video») y, si eran de
+     * video (no lyrics/audio), añade « · Video» en gris y más chico. Se calcula una vez al enlazar; sin regex.
+     */
+    private static CharSequence finishTitle(Context context, CharSequence raw) {
+        if (raw == null || raw.length() == 0) {
+            return raw;
+        }
+        String t = raw.toString().trim();
+        boolean videoSeen = false;
+        boolean plainSeen = false; // lyrics / audio / visualizer: no es la versión de video
+        boolean removed = false;
+        while (true) {
+            char last = t.isEmpty() ? 0 : t.charAt(t.length() - 1);
+            int start; // donde empieza la cola, con su delimitador
+            String content;
+            if (last == ')' || last == ']') {
+                start = t.lastIndexOf(last == ')' ? '(' : '[');
+                if (start <= 0) {
+                    break;
+                }
+                content = t.substring(start + 1, t.length() - 1);
+            } else {
+                start = t.lastIndexOf(" | ");
+                if (start <= 0) {
+                    break;
+                }
+                content = t.substring(start + 3);
+            }
+            String rest = t.substring(0, start).trim();
+            if (rest.isEmpty()) {
+                break;
+            }
+            String c = content.toLowerCase();
+            if (!isWrapper(c)) {
+                break;
+            }
+            videoSeen |= c.contains("video") || c.contains("vídeo") || c.contains("clip") || hasToken(c, "mv");
+            plainSeen |= c.contains("lyric") || c.contains("letra") || c.contains("visuali") || c.contains("audio");
+            t = rest;
+            removed = true;
+        }
+        if (!removed) {
+            return raw;
+        }
+        if (!videoSeen || plainSeen) {
+            return t;
+        }
+        String mark = " · " + context.getString(R.string.mobile_song_video_mark);
+        SpannableStringBuilder sb = new SpannableStringBuilder(t);
+        int from = sb.length();
+        sb.append(mark);
+        sb.setSpan(new ForegroundColorSpan(NUMBER_COLOR), from, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new RelativeSizeSpan(0.85f), from, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return sb;
+    }
+
+    private static boolean isWrapper(String c) {
+        for (String k : KEEP_WORDS) {
+            if (c.contains(k)) {
+                return false;
+            }
+        }
+        for (String w : WRAP_WORDS) {
+            if (c.contains(w)) {
+                return true;
+            }
+        }
+        for (String w : WRAP_TOKENS) {
+            if (hasToken(c, w)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Palabra completa (delimitada por lo que no sea letra o dígito)
+    private static boolean hasToken(String c, String word) {
+        int i = c.indexOf(word);
+        while (i >= 0) {
+            int e = i + word.length();
+            if ((i == 0 || !Character.isLetterOrDigit(c.charAt(i - 1))) && (e == c.length() || !Character.isLetterOrDigit(c.charAt(e)))) {
+                return true;
+            }
+            i = c.indexOf(word, i + 1);
+        }
+        return false;
+    }
+
+    private static String stripArtist(String raw, String artist) {
         if (raw == null || raw.length() == 0 || artist == null || artist.isEmpty()) {
             return raw;
         }

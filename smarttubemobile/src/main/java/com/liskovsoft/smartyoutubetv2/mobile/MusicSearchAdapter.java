@@ -247,7 +247,7 @@ final class MusicSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     }
 
     private void bindSong(SongHolder h, Video song) {
-        h.title.setText(SongRow.songTitle(song));
+        h.title.setText(SongRow.songTitle(h.itemView.getContext(), song));
         String artist = SongRow.songSubtitle(song); // solo el artista, sin vistas ni fecha
         boolean noArtist = artist == null || artist.isEmpty() || "null".equals(artist);
         if (noArtist) {

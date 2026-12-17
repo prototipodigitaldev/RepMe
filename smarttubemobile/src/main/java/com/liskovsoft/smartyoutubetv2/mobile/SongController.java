@@ -284,7 +284,7 @@ final class SongController {
         if (TextUtils.isEmpty(title) || "null".equals(title)) {
             shown = mHost.getTitle(); // respaldo sin quitar nada
         } else {
-            shown = SongRow.songTitle(video);
+            shown = SongRow.songTitle(mTitle.getContext(), video);
         }
         mTitle.setText(shown);
         String artist = video != null ? SongRow.songSubtitle(video) : null; // solo el artista
