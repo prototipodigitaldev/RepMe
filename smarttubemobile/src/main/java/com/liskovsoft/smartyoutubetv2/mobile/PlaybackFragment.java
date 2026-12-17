@@ -25,6 +25,7 @@ import android.content.pm.PackageManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.text.TextUtils;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -317,6 +318,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         // Barra superior: salir (igual que atrás), CC y ajustes. Viven en el controlador, así que se esconden con él
         // y en Shorts / pantalla de música (controlador apagado) no aparecen
         mPlayerView.findViewById(R.id.playback_close).setOnClickListener(v -> handleBack());
+        mTitleBox = mPlayerView.findViewById(R.id.playback_title_box);
+        mTitleText = mPlayerView.findViewById(R.id.playback_title);
+        mChannelText = mPlayerView.findViewById(R.id.playback_channel);
         mCcButton = mPlayerView.findViewById(R.id.playback_cc);
         mCcButton.setOnClickListener(v -> toggleSubtitles());
         mPlayerView.findViewById(R.id.playback_settings).setOnClickListener(v -> new PlayerSettingsSheet(this, this::refreshCcButton).show());
@@ -623,15 +627,37 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
      */
     private void applyLayoutForOrientation(boolean landscape) {
         if (mShorts != null && mShorts.isActive()) {
+            if (mTitleBox != null) {
+                mTitleBox.setVisibility(View.GONE);
+            }
             mShorts.applyLayout(); // modo Shorts: siempre a pantalla completa
             return;
         }
+        if (mTitleBox != null) {
+            mTitleBox.setVisibility(landscape ? View.VISIBLE : View.GONE);
+        }
+        updateFullscreenTitle();
         mList.setVisibility(landscape ? View.GONE : View.VISIBLE);
         mVideoBox.setRatioEnabled(!landscape);
         ViewGroup.LayoutParams params = mVideoBox.getLayoutParams();
         params.height = landscape ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT;
         mVideoBox.setLayoutParams(params);
         mFullscreenButton.setImageResource(landscape ? R.drawable.ic_fullscreen_exit : R.drawable.ic_fullscreen);
+    }
+
+    /** Título y canal de la barra superior en pantalla completa; solo setText si cambió (no corre por cuadro). */
+    private void updateFullscreenTitle() {
+        if (mTitleText == null || mChannelText == null) {
+            return;
+        }
+        String title = mTitle != null ? mTitle : (mVideo != null ? mVideo.getTitle() : null);
+        String channel = mVideo != null ? mVideo.getAuthor() : null;
+        if (!TextUtils.equals(mTitleText.getText(), title == null ? "" : title)) {
+            mTitleText.setText(title);
+        }
+        if (!TextUtils.equals(mChannelText.getText(), channel == null ? "" : channel)) {
+            mChannelText.setText(channel);
+        }
     }
 
     /** Lo llama ShortsController al salir del modo Shorts. */
@@ -1307,6 +1333,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private boolean mModeAvailable;
     private SongController mSong;
     private String mTitle;
+    private View mTitleBox;
+    private TextView mTitleText;
+    private TextView mChannelText;
 
     /** Solo horizontal, junto con los controles: en vertical el selector es el de la pantalla de música. */
     private void updateModeSwitchVisibility() {
@@ -2393,6 +2422,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     @Override
     public void setTitle(String title) {
         mTitle = title;
+        updateFullscreenTitle();
         mAdapter.setTitle(title);
         if (mSong != null) {
             mSong.updateInfo();
@@ -2453,6 +2483,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         if (!sameVideo) {
             mLiveStartDone = false;
         }
+        updateFullscreenTitle();
         if (sOriginFresh) {
             // Apertura nueva desde Browse (también si la activity ya estaba viva): decide la sesión de nuevo
             mMusicSession = sOpenedFromMusic;
