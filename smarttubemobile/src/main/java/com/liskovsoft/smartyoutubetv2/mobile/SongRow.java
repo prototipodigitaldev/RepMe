@@ -119,7 +119,7 @@ final class SongRow {
         h.number.setText(current ? "▶" : label);
         h.number.setTextColor(current ? ACCENT : NUMBER_COLOR); // las filas se reciclan: siempre se fija el color
         h.title.setTextColor(current ? ACCENT : TITLE_COLOR);
-        h.title.setText(video.getTitle());
+        h.title.setText(songTitle(video));
         bindSubtitle(h.subtitle, video);
 
         long ms = video.getDurationMs();
@@ -136,6 +136,55 @@ final class SongRow {
     // Solo el artista; sin reproducciones ni fecha. Si no hay autor, queda lo que sobre del texto secundario
     private static void bindSubtitle(TextView view, Video video) {
         view.setText(songSubtitle(video));
+    }
+
+    private static final String[] TITLE_SEPARATORS = {" - ", " – ", " — ", ": "};
+
+    /**
+     * Título de una canción sin el artista repetido al inicio («Gotye - Hearts A Mess» con artista «Gotye» →
+     * «Hearts A Mess»). Si no empieza con el artista, o no queda texto, se devuelve el título tal cual.
+     * Se calcula una vez al enlazar; sin regex.
+     */
+    static CharSequence songTitle(Video video) {
+        return stripArtist(video.getTitle(), songSubtitle(video));
+    }
+
+    /** Igual que songTitle, partiendo del título completo (con el de metadatos): mini reproductor y notificación. */
+    static CharSequence songTitleFull(Video video) {
+        return stripArtist(video.getTitleFull(), songSubtitle(video));
+    }
+
+    private static CharSequence stripArtist(String raw, String artist) {
+        if (raw == null || raw.length() == 0 || artist == null || artist.isEmpty()) {
+            return raw;
+        }
+        String title = raw.toString();
+        int s = 0;
+        while (s < title.length() && Character.isWhitespace(title.charAt(s))) {
+            s++;
+        }
+        int end = s + artist.length();
+        if (end > title.length() || !title.regionMatches(true, s, artist, 0, artist.length())) {
+            return raw;
+        }
+        if (end < title.length() && Character.isLetterOrDigit(title.charAt(end))) {
+            return raw; // «Gotyeson» no es «Gotye»
+        }
+        // Primer separador desde el final del artista; lo de en medio («feat. X») no puede traer otro
+        int best = -1;
+        int bestLen = 0;
+        for (String sep : TITLE_SEPARATORS) {
+            int i = title.indexOf(sep, end);
+            if (i >= 0 && (best < 0 || i < best)) {
+                best = i;
+                bestLen = sep.length();
+            }
+        }
+        if (best < 0) {
+            return raw;
+        }
+        String rest = title.substring(best + bestLen).trim();
+        return rest.isEmpty() ? raw : rest;
     }
 
     /**

@@ -56,8 +56,9 @@ final class PlaybackSession {
 
             MediaMetadataCompat.Builder md = new MediaMetadataCompat.Builder();
             md.putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, video.videoId);
-            md.putString(MediaMetadataCompat.METADATA_KEY_TITLE, video.getTitleFull());
-            md.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, video.getTitleFull());
+            String songTitle = String.valueOf(SongRow.songTitleFull(video)); // sin el artista repetido
+            md.putString(MediaMetadataCompat.METADATA_KEY_TITLE, songTitle);
+            md.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, songTitle);
             // Solo el artista (sin « - Topic», vistas ni fecha), igual que las filas de canciones
             String artist = SongRow.songSubtitle(video);
             md.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist);

@@ -280,10 +280,13 @@ final class SongController {
 
         Video video = mHost.getVideo();
         String title = video != null ? video.getTitle() : null;
+        CharSequence shown;
         if (TextUtils.isEmpty(title) || "null".equals(title)) {
-            title = mHost.getTitle();
+            shown = mHost.getTitle(); // respaldo sin quitar nada
+        } else {
+            shown = SongRow.songTitle(video);
         }
-        mTitle.setText(title);
+        mTitle.setText(shown);
         String artist = video != null ? SongRow.songSubtitle(video) : null; // solo el artista
         mArtist.setText(TextUtils.isEmpty(artist) || "null".equals(artist) ? null : artist);
     }

@@ -167,7 +167,7 @@ final class SongMenuSheet {
         box.addView(texts, tp);
 
         TextView title = new TextView(c);
-        title.setText(v.getTitle());
+        title.setText(SongRow.songTitle(v));
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
