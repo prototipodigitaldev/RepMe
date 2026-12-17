@@ -128,6 +128,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private CommentsAdapter mCommentsAdapter;
     private RecyclerView mCommentsList;
     private boolean mCommentsOpen;
+    private ViewGroup mCommentsHome; // contenedor original del panel (abajo, en vertical)
     private Disposable mCommentsAction;
     // Solo audio (videos de Música): el renderer de video se apaga y una carátula tapa la superficie, bajo los controles
     private ImageView mCover;
@@ -254,6 +255,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mAdapter = new PlaybackListAdapter((int) (160 * getResources().getDisplayMetrics().density), new PlaybackListAdapter.Listener() {
             @Override
             public void onButton(int buttonId, int currentState) {
+                if (buttonId == R.id.action_channel) {
+                    ChannelOpener.open(getContext(), mVideo, PlaybackFragment.this::leaveForChannel);
+                    return;
+                }
                 mPlaybackPresenter.onButtonClicked(buttonId, currentState);
             }
 
@@ -306,6 +311,17 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         });
 
         mCommentsSheet = mRoot.findViewById(R.id.comments_sheet);
+        mCommentsHome = (ViewGroup) mCommentsSheet.getParent();
+        // En horizontal el panel va a la derecha: respeta recortes y barras igual que los controles
+        ViewCompat.setOnApplyWindowInsetsListener(mCommentsSheet, (v, insets) -> {
+            if (isLandscape()) {
+                Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                v.setPadding(0, bars.top, bars.right, bars.bottom);
+            } else {
+                v.setPadding(0, 0, 0, 0);
+            }
+            return insets;
+        });
         mCommentsList = mRoot.findViewById(R.id.comments_list);
         mCommentsAdapter = new CommentsAdapter(mRoot.findViewById(R.id.comments_status));
         mCommentsList.setLayoutManager(new LinearLayoutManager(activity));
@@ -320,6 +336,17 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mPlayerView.findViewById(R.id.playback_close).setOnClickListener(v -> handleBack());
         mTitleBox = mPlayerView.findViewById(R.id.playback_title_box);
         mTitleText = mPlayerView.findViewById(R.id.playback_title);
+        mActionsRow = mPlayerView.findViewById(R.id.playback_actions_row);
+        mActLike = mPlayerView.findViewById(R.id.playback_act_like);
+        mActDislike = mPlayerView.findViewById(R.id.playback_act_dislike);
+        mActComments = mPlayerView.findViewById(R.id.playback_act_comments);
+        mActLike.setOnClickListener(v -> mPlaybackPresenter.onButtonClicked(R.id.action_thumbs_up, mAdapter.getButtonState(R.id.action_thumbs_up)));
+        mActDislike.setOnClickListener(v -> mPlaybackPresenter.onButtonClicked(R.id.action_thumbs_down, mAdapter.getButtonState(R.id.action_thumbs_down)));
+        mActComments.setOnClickListener(v -> openComments());
+        mPlayerView.findViewById(R.id.playback_act_save).setOnClickListener(v -> mPlaybackPresenter.onButtonClicked(R.id.action_playlist_add, PlayerUI.BUTTON_OFF));
+        mPlayerView.findViewById(R.id.playback_act_share).setOnClickListener(v -> mPlaybackPresenter.onButtonClicked(R.id.action_share, PlayerUI.BUTTON_OFF));
+        // «⋯»: hoja inferior móvil (en español) con lo que sirve en el celular; el menú TV cubre toda la pantalla
+        mPlayerView.findViewById(R.id.playback_act_more).setOnClickListener(v -> showMoreSheet());
         mChannelText = mPlayerView.findViewById(R.id.playback_channel);
         mCcButton = mPlayerView.findViewById(R.id.playback_cc);
         mCcButton.setOnClickListener(v -> toggleSubtitles());
@@ -630,11 +657,19 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             if (mTitleBox != null) {
                 mTitleBox.setVisibility(View.GONE);
             }
+            if (mActionsRow != null) {
+                mActionsRow.setVisibility(View.GONE);
+                liftBottomControls(false);
+            }
             mShorts.applyLayout(); // modo Shorts: siempre a pantalla completa
             return;
         }
         if (mTitleBox != null) {
             mTitleBox.setVisibility(landscape ? View.VISIBLE : View.GONE);
+        }
+        if (mActionsRow != null) {
+            mActionsRow.setVisibility(landscape ? View.VISIBLE : View.GONE);
+            liftBottomControls(landscape);
         }
         updateFullscreenTitle();
         mList.setVisibility(landscape ? View.GONE : View.VISIBLE);
@@ -658,6 +693,36 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         if (!TextUtils.equals(mChannelText.getText(), channel == null ? "" : channel)) {
             mChannelText.setText(channel);
         }
+        updateFullscreenActions();
+    }
+
+    /** En horizontal el tiempo, la barra y fullscreen suben para dejar la fila de íconos debajo de la barra (solo translationY, sin relayout). */
+    private void liftBottomControls(boolean lift) {
+        float dy = lift ? -62 * getResources().getDisplayMetrics().density : 0f;
+        mPlayerView.findViewById(R.id.playback_time_box).setTranslationY(dy);
+        mPlayerView.findViewById(com.google.android.exoplayer2.ui.R.id.exo_progress).setTranslationY(dy);
+        mFullscreenButton.setTranslationY(dy);
+    }
+
+    /** Estado de la fila de íconos: comentarios ocultos en vivos/próximos; me gusta / no me gusta rellenos si están activos. */
+    private void updateFullscreenActions() {
+        if (mActionsRow == null) {
+            return;
+        }
+        boolean comments = mVideo != null && !mVideo.isLive && !mVideo.isUpcoming;
+        mActComments.setVisibility(comments ? View.VISIBLE : View.GONE);
+        boolean like = mAdapter.getButtonState(R.id.action_thumbs_up) == PlayerUI.BUTTON_ON;
+        boolean dislike = mAdapter.getButtonState(R.id.action_thumbs_down) == PlayerUI.BUTTON_ON;
+        if (like != mActLikeOn || mActLike.getDrawable() == null || mActLike.getTag() == null) {
+            mActLikeOn = like;
+            mActLike.setTag(Boolean.TRUE);
+            mActLike.setImageResource(like ? R.drawable.ic_thumb_up : R.drawable.ic_thumb_up_outline);
+        }
+        if (dislike != mActDislikeOn || mActDislike.getTag() == null) {
+            mActDislikeOn = dislike;
+            mActDislike.setTag(Boolean.TRUE);
+            mActDislike.setImageResource(dislike ? R.drawable.ic_thumb_up : R.drawable.ic_thumb_up_outline);
+        }
     }
 
     /** Lo llama ShortsController al salir del modo Shorts. */
@@ -669,6 +734,42 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
      * La hoja se ve solo con receptor, en vertical, sin Shorts y si el usuario no la cerró.
      * En horizontal se oculta y al volver a vertical reaparece (mChatClosedByUser no cambia).
      */
+    /**
+     * Deja libre la pantalla para la lista del canal, que vive en MainActivity debajo de esta capa. Música baja al mini
+     * reproductor y sigue sonando; un video se cierra (no hay mini reproductor de video). Si estaba en horizontal, vuelve a vertical.
+     */
+    private void leaveForChannel() {
+        if (isLandscape()) {
+            exitFullscreen();
+        }
+        if (mMusicSession && mPlayer != null) {
+            hideToMiniBar();
+        } else {
+            finishReally();
+        }
+    }
+
+    /** Hoja del «⋯»: ir al canal, (des)suscribirse y, si el video lo permite, «No me interesa». */
+    private void showMoreSheet() {
+        final Video video = mVideo;
+        if (video == null || getContext() == null) {
+            return;
+        }
+        final Context c = getContext();
+        final int subState = mAdapter.getButtonState(R.id.action_subscribe);
+        final ListMenuSheet sheet = new ListMenuSheet().compact()
+                .add(R.drawable.ic_account, c.getString(R.string.mobile_menu_go_channel),
+                        () -> ChannelOpener.open(c, video, this::leaveForChannel))
+                .add(subState == PlayerUI.BUTTON_ON ? R.drawable.ic_check : R.drawable.ic_accounts_plus,
+                        c.getString(subState == PlayerUI.BUTTON_ON ? R.string.mobile_menu_unsubscribe : R.string.shorts_subscribe),
+                        () -> mPlaybackPresenter.onButtonClicked(R.id.action_subscribe, subState));
+        if (SongMenuSheet.isSigned() && SongMenuSheet.canMarkNotInterested(video)) {
+            sheet.add(R.drawable.ic_block, c.getString(R.string.mobile_menu_not_interested),
+                    () -> SongMenuSheet.markNotInterested(c, video));
+        }
+        sheet.show(c, video.getTitle(), video.getAuthor(), video.getCardImageUrl());
+    }
+
     /** Abre el panel y carga los comentarios del video actual (metadata para la clave, luego la primera tanda). */
     private void openComments() {
         Video video = mVideo;
@@ -714,7 +815,35 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     }
 
     private void updateCommentsSheet() {
-        boolean show = mCommentsOpen && !isLandscape() && !(mShorts != null && mShorts.isActive());
+        boolean show = mCommentsOpen && !(mShorts != null && mShorts.isActive());
+        boolean side = show && isLandscape();
+        // Horizontal: columna a la derecha (hija de la raíz) y el video se achica para no quedar debajo.
+        // Vertical: de vuelta en su sitio, sobre la lista. Solo se reubica si cambió, nunca por cuadro
+        ViewGroup want = side ? (ViewGroup) mRoot : mCommentsHome;
+        int sideWidth = 0;
+        if (side) {
+            float density = getResources().getDisplayMetrics().density;
+            // screenWidthDp sí está al día al girar (widthPixels todavía trae el valor de vertical)
+            sideWidth = (int) (Math.min(getResources().getConfiguration().screenWidthDp * 0.4f, 380f) * density);
+        }
+        if (mCommentsSheet.getParent() != want || (side && mCommentsSheet.getLayoutParams().width != sideWidth)) {
+            if (mCommentsSheet.getParent() != null) {
+                ((ViewGroup) mCommentsSheet.getParent()).removeView(mCommentsSheet);
+            }
+            if (side) {
+                mCommentsSheet.setBackgroundColor(0xFF212121);
+                want.addView(mCommentsSheet, new FrameLayout.LayoutParams(sideWidth, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+            } else {
+                mCommentsSheet.setBackgroundResource(R.drawable.bg_chat_sheet);
+                want.addView(mCommentsSheet, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            mCommentsSheet.requestApplyInsets();
+        }
+        ViewGroup.MarginLayoutParams videoLp = (ViewGroup.MarginLayoutParams) mVideoBox.getLayoutParams();
+        if (videoLp.rightMargin != sideWidth) {
+            videoLp.rightMargin = sideWidth;
+            mVideoBox.setLayoutParams(videoLp);
+        }
         mCommentsSheet.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
@@ -1334,6 +1463,13 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private SongController mSong;
     private String mTitle;
     private View mTitleBox;
+    // Fila de íconos de pantalla completa (me gusta, no me gusta, comentarios, guardar, compartir, más)
+    private View mActionsRow;
+    private ImageButton mActLike;
+    private ImageButton mActDislike;
+    private View mActComments;
+    private boolean mActLikeOn;
+    private boolean mActDislikeOn;
     private TextView mTitleText;
     private TextView mChannelText;
 
@@ -2387,6 +2523,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             updateCcButton(buttonState == PlayerUI.BUTTON_ON);
         }
         mAdapter.setButtonState(buttonId, buttonState);
+        if (buttonId == R.id.action_thumbs_up || buttonId == R.id.action_thumbs_down) {
+            updateFullscreenActions();
+        }
         mShorts.onStateChanged(null);
         if (mSong != null) {
             mSong.updateThumbs();

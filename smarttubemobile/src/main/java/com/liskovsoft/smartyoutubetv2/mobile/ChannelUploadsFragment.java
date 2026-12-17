@@ -418,8 +418,15 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
             }
 
             // El título viene en el primer grupo; si no trae, queda vacío
-            if (TextUtils.isEmpty(mTitleView.getText()) && group.getTitle() != null) {
-                mTitleView.setText(group.getTitle());
+            if (TextUtils.isEmpty(mTitleView.getText())) {
+                // Videos de un canal (Ir al canal): el grupo se llama «Videos»; arriba va el nombre del canal
+                Video channel = mPresenter != null ? mPresenter.getChannel() : null;
+                if (!mFromMusic && channel != null && !TextUtils.isEmpty(channel.channelId) && !TextUtils.isEmpty(channel.getTitle())
+                        && TextUtils.isEmpty(channel.playlistId)) {
+                    mTitleView.setText(channel.getTitle());
+                } else if (group.getTitle() != null) {
+                    mTitleView.setText(group.getTitle());
+                }
             }
 
             List<Video> toAdd = new ArrayList<>();

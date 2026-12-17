@@ -86,6 +86,25 @@ final class MusicSheet {
         mSheet.setTranslationY(0f);
     }
 
+    /**
+     * Popup chico anclado abajo a la izquierda (solo menú ⋯ en horizontal): ancho fijo, esquinas redondeadas en las cuatro
+     * puntas y separado del borde, para tapar poco video.
+     */
+    void setPopup(int widthDp, int marginDp) {
+        Window window = mDialog.getWindow();
+        if (window == null) {
+            return;
+        }
+        int w = Math.min(dp(mContext, widthDp), mContext.getResources().getDisplayMetrics().widthPixels);
+        window.setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
+        window.setGravity(Gravity.BOTTOM | Gravity.START);
+        WindowManager.LayoutParams lp = window.getAttributes();
+        lp.x = dp(mContext, marginDp);
+        lp.y = dp(mContext, marginDp);
+        window.setAttributes(lp);
+        mSheet.setBackgroundResource(R.drawable.bg_popup_sheet);
+    }
+
     void setOnDismiss(Runnable onDismiss) {
         mOnDismiss = onDismiss;
     }
@@ -234,6 +253,10 @@ final class MusicSheet {
 
     /** Fila de opción: ícono a la izquierda y texto; 56dp de alto como las filas de la hoja de ajustes. */
     static View row(Context context, @DrawableRes int icon, CharSequence text, Runnable onClick) {
+        return row(context, icon, text, onClick, 56, 16);
+    }
+
+    static View row(Context context, @DrawableRes int icon, CharSequence text, Runnable onClick, int heightDp, int textSp) {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -247,14 +270,14 @@ final class MusicSheet {
         TextView label = new TextView(context);
         label.setText(text);
         label.setTextColor(Color.WHITE);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
         label.setMaxLines(1);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp.setMarginStart(dp(context, 20));
         row.addView(label, lp);
 
-        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 56)));
+        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, heightDp)));
         row.setOnClickListener(v -> onClick.run());
         return row;
     }

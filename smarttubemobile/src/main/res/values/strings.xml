@@ -83,6 +83,8 @@
     <string name="mobile_menu_add_to_next">Agregar a Siguientes</string>
     <string name="mobile_menu_go_next">Ir a Siguientes</string>
     <string name="mobile_menu_go_artist">Ir al artista</string>
+    <string name="mobile_menu_go_channel">Ir al canal</string>
+    <string name="mobile_menu_unsubscribe">Anular suscripción</string>
     <string name="mobile_menu_not_interested">No me interesa</string>
     <string name="mobile_menu_not_interested_done">Se excluyó de tus gustos</string>
     <string name="mobile_menu_added_next">Agregada a Siguientes</string>

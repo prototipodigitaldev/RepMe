@@ -142,8 +142,81 @@
             android:src="@drawable/ic_settings" />
     </LinearLayout>
 
+    <!-- Fila de acciones en pantalla completa (solo íconos), debajo de la barra de progreso (el tiempo, la barra y fullscreen suben con translationY en horizontal); PlaybackFragment la muestra solo en horizontal normal -->
+    <LinearLayout
+        android:id="@+id/playback_actions_row"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="16dp"
+        android:layout_marginBottom="18dp"
+        android:background="@drawable/bg_actions_pill"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/playback_act_like"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@null"
+            android:contentDescription="Me gusta"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_thumb_up_outline" />
+        <ImageButton
+            android:id="@+id/playback_act_dislike"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@null"
+            android:contentDescription="No me gusta"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:rotation="180"
+            android:src="@drawable/ic_thumb_up_outline" />
+        <ImageButton
+            android:id="@+id/playback_act_comments"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@null"
+            android:contentDescription="Comentarios"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_comments" />
+        <ImageButton
+            android:id="@+id/playback_act_save"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@null"
+            android:contentDescription="Guardar"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_playlist_add" />
+        <ImageButton
+            android:id="@+id/playback_act_share"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@null"
+            android:contentDescription="Compartir"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_share" />
+        <ImageButton
+            android:id="@+id/playback_act_more"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@null"
+            android:contentDescription="Más"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:tint="#FFFFFF"
+            android:src="@drawable/ic_more_vert" />
+    </LinearLayout>
+
     <!-- «0:23 / 22:34» abajo a la izquierda -->
     <LinearLayout
+        android:id="@+id/playback_time_box"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
