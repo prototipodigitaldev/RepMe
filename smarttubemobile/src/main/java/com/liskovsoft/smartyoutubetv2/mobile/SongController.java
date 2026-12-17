@@ -171,11 +171,6 @@ final class SongController {
         video.setTextColor(songMode ? 0xFFFFFFFF : 0xFF0F0F0F);
     }
 
-    /** Los canales de música automáticos se llaman «Artista - Topic»: solo al mostrar se quita el sufijo. */
-    private static String withoutTopic(String text) {
-        return text.replace(" - Topic", "");
-    }
-
     boolean isShown() {
         return mRoot != null && mRoot.getVisibility() == View.VISIBLE;
     }
@@ -289,8 +284,8 @@ final class SongController {
             title = mHost.getTitle();
         }
         mTitle.setText(title);
-        String artist = video != null ? video.author : null;
-        mArtist.setText(TextUtils.isEmpty(artist) || "null".equals(artist) ? null : withoutTopic(artist));
+        String artist = video != null ? SongRow.songSubtitle(video) : null; // solo el artista
+        mArtist.setText(TextUtils.isEmpty(artist) || "null".equals(artist) ? null : artist);
     }
 
     void updateThumbs() {
@@ -1122,6 +1117,9 @@ final class SongController {
             for (int i = 0; append && i < old; i++) {
                 append = mItems.get(i) == sheet.items.get(i);
             }
+            if (!append && insertedInQueue(sheet)) {
+                return;
+            }
             if (!append) {
                 set(sheet);
                 return;
@@ -1142,6 +1140,37 @@ final class SongController {
                     notifyItemChanged(mCurrent);
                 }
             }
+        }
+
+        /**
+         * Caso «Agregar a Siguientes» con la hoja abierta: solo crecieron las filas de la cola y todo lo demás sigue igual.
+         * Inserta esas filas con animación en vez de recargar todo. false si no encaja (entonces se recarga).
+         */
+        private boolean insertedInQueue(Sheet sheet) {
+            int old = mItems.size();
+            int k = sheet.queueCount - mQueueCount;
+            int ins = mQueueStart + mQueueCount;
+            if (k <= 0 || sheet.queueStart != mQueueStart || sheet.current != mCurrent || mCurrent >= ins
+                    || sheet.items.size() != old + k
+                    || sheet.tailStart != (mTailStart < 0 ? -1 : mTailStart + k)) {
+                return false;
+            }
+            for (int i = 0; i < ins; i++) {
+                if (mItems.get(i) != sheet.items.get(i)) {
+                    return false;
+                }
+            }
+            for (int i = ins; i < old; i++) {
+                if (mItems.get(i) != sheet.items.get(i + k)) {
+                    return false;
+                }
+            }
+            mItems.addAll(ins, sheet.items.subList(ins, ins + k));
+            mQueueCount = sheet.queueCount;
+            mTailStart = sheet.tailStart;
+            // Las filas de abajo solo se desplazan: su «+»/≡ dependen de estar dentro o fuera de la cola, y eso no cambia
+            notifyItemRangeInserted(ins, k);
+            return true;
         }
 
         /** null vacía la lista. */

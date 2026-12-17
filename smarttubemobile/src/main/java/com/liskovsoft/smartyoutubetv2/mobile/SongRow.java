@@ -138,24 +138,45 @@ final class SongRow {
         view.setText(songSubtitle(video));
     }
 
-    /** Línea bajo una canción: el artista (sin « - Topic»); sin autor, el texto secundario sin vistas ni fecha. */
+    /**
+     * Línea bajo una canción: solo el artista (sin « - Topic»). El texto (autor o, si no hay, el secundario) pasa
+     * siempre por el mismo filtro: se parte por «•», «·» o 2+ espacios seguidos y se descartan vistas y fecha.
+     */
     static String songSubtitle(Video video) {
-        String artist = video.getAuthor();
-        if (artist != null) {
-            artist = artist.replace(" - Topic", ""); // canales automáticos de música: «Artista - Topic»
-            if (!artist.isEmpty() && !"null".equals(artist)) {
-                return artist;
+        String text = video.getAuthor();
+        if (text == null || text.isEmpty() || "null".equals(text)) {
+            CharSequence second = video.getSecondTitle();
+            if (second == null) {
+                return null;
             }
+            text = second.toString();
         }
-        CharSequence second = video.getSecondTitle();
-        if (second == null) {
-            return null;
-        }
-        // YouTube separa con «•» (o «·»)
-        String[] parts = second.toString().replace('·', '•').split(Video.TERTIARY_TEXT_DELIM);
+        text = text.replace(" - Topic", ""); // canales automáticos de música: «Artista - Topic»
         StringBuilder sb = null;
-        for (String raw : parts) {
-            String part = raw.trim();
+        int start = 0;
+        int n = text.length();
+        for (int i = 0; i <= n; i++) {
+            int skip = 0; // largo del separador que empieza en i
+            if (i < n) {
+                char c = text.charAt(i);
+                if (c == '•' || c == '·') {
+                    skip = 1;
+                } else if (Character.isWhitespace(c) || c == '\u00A0' || c == '\u2009' || c == '\u202F') {
+                    int j = i + 1;
+                    while (j < n && (Character.isWhitespace(text.charAt(j)) || text.charAt(j) == '\u00A0'
+                            || text.charAt(j) == '\u2009' || text.charAt(j) == '\u202F')) {
+                        j++;
+                    }
+                    // un solo espacio es parte del nombre («The Strokes»); 2 o más separan campos
+                    skip = j - i >= 2 ? j - i : 0;
+                }
+                if (skip == 0) {
+                    continue;
+                }
+            }
+            String part = text.substring(start, i).trim();
+            start = i + skip;
+            i += Math.max(skip - 1, 0);
             if (part.isEmpty() || isViews(part) || isDate(part)) {
                 continue;
             }
@@ -183,12 +204,26 @@ final class SongRow {
                 || p.contains("day") || p.contains("hour") || p.contains("minut");
     }
 
-    // Empieza en dígito y nombra «vistas» en los idiomas habituales (sin regex: corre en cada fila)
+    // Vistas: número + sufijo K/M/B/mil/mill («2.7B», «950K», «1,2 M»), con «views»/«vistas»... opcional; o empieza en dígito
+    // y nombra «vistas». Un número solo («The 1975», «2Pac», «50 Cent») no cuenta. Sin regex: corre en cada fila.
     private static boolean isViews(String part) {
         if (part.isEmpty() || !Character.isDigit(part.charAt(0))) {
             return false;
         }
         String p = part.toLowerCase();
-        return p.contains("view") || p.contains("reprod") || p.contains("visualiz") || p.contains("vues") || p.contains("aufruf");
+        if (p.contains("view") || p.contains("reprod") || p.contains("visualiz") || p.contains("vues") || p.contains("aufruf")
+                || p.contains("vistas")) {
+            return true;
+        }
+        int i = 0;
+        while (i < p.length() && (Character.isDigit(p.charAt(i)) || p.charAt(i) == '.' || p.charAt(i) == ',')) {
+            i++;
+        }
+        while (i < p.length() && (p.charAt(i) == ' ' || p.charAt(i) == '\u00A0')) {
+            i++;
+        }
+        String suffix = p.substring(i);
+        return suffix.equals("k") || suffix.equals("m") || suffix.equals("b") || suffix.equals("mil")
+                || suffix.equals("mill") || suffix.equals("mll");
     }
 }

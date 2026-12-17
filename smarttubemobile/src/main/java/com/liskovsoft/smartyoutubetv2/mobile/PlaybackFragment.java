@@ -668,6 +668,14 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         return f != null && f.isAdded() && f.mMusicSession && f.mPlayer != null;
     }
 
+    /** Cambió la cola del usuario desde fuera (menú ⋮): con la hoja Siguientes abierta, se ve al momento. */
+    static void onUserQueueChanged() {
+        PlaybackFragment f = sInstance;
+        if (f != null && f.isAdded() && f.mSong != null) {
+            f.mSong.refreshSheet();
+        }
+    }
+
     /** Trae el reproductor de Música al frente con la hoja Siguientes abierta (como tocar la barrita y luego «Siguientes»). */
     static void openMusicQueue(Context context) {
         if (!isMusicActive()) {

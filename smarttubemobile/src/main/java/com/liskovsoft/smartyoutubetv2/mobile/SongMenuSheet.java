@@ -114,6 +114,7 @@ final class SongMenuSheet {
                 mSheet.dismiss();
                 v.fromQueue = true; // igual que «Agregar a la cola» de common
                 Playlist.instance().add(v);
+                PlaybackFragment.onUserQueueChanged();
                 MessageHelpers.showMessage(c, R.string.mobile_menu_added_next);
             }));
         }
@@ -174,10 +175,7 @@ final class SongMenuSheet {
         title.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(title);
 
-        String artist = v.getAuthor();
-        if (artist != null) {
-            artist = artist.replace(" - Topic", ""); // canales automáticos de música (igual que SongRow)
-        }
+        String artist = SongRow.songSubtitle(v); // solo el artista, igual que las filas
         if (!TextUtils.isEmpty(artist) && !"null".equals(artist)) {
             TextView sub = new TextView(c);
             sub.setText(artist);

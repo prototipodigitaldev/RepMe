@@ -58,8 +58,8 @@ final class PlaybackSession {
             md.putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, video.videoId);
             md.putString(MediaMetadataCompat.METADATA_KEY_TITLE, video.getTitleFull());
             md.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, video.getTitleFull());
-            // Canales automáticos de música: «Artista - Topic» (igual que SongRow)
-            String artist = video.getAuthor() != null ? video.getAuthor().replace(" - Topic", "") : null;
+            // Solo el artista (sin « - Topic», vistas ni fecha), igual que las filas de canciones
+            String artist = SongRow.songSubtitle(video);
             md.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist);
             md.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, Helpers.toString(video.getSecondTitleFull()));
             md.putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, video.getCardImageUrl());

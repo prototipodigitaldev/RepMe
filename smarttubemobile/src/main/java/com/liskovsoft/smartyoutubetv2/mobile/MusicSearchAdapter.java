@@ -248,10 +248,7 @@ final class MusicSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
 
     private void bindSong(SongHolder h, Video song) {
         h.title.setText(song.getTitle());
-        String artist = song.getAuthor();
-        if (artist != null) {
-            artist = artist.replace(" - Topic", ""); // canales automáticos de música: «Artista - Topic»
-        }
+        String artist = SongRow.songSubtitle(song); // solo el artista, sin vistas ni fecha
         boolean noArtist = artist == null || artist.isEmpty() || "null".equals(artist);
         if (noArtist) {
             // Sin artista (Shorts, etc.): se oculta la línea en vez de mostrar «Canción» sola

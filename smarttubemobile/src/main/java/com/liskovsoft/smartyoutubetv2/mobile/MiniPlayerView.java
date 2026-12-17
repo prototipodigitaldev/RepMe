@@ -503,8 +503,7 @@ public class MiniPlayerView extends FrameLayout {
 
     private void showSaved(Video video) {
         mTitle.setText(video.getTitleFull());
-        String author = video.getAuthor();
-        mArtist.setText(author != null ? author.replace(" - Topic", "") : null);
+        mArtist.setText(SongRow.songSubtitle(video)); // solo el artista
         String url = video.getCardImageUrl();
         if (url != null && !url.equals(mArtUrl)) {
             mArtUrl = url;
