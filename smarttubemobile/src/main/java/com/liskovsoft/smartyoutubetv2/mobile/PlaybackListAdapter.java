@@ -37,6 +37,8 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         void onVideoLongClicked(Video video);
 
         void onChatClicked();
+
+        void onCommentsClicked();
     }
 
     private static final int TYPE_INFO = 0;
@@ -479,6 +481,7 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         final TextView subscribe;
         final View chaptersBox;
         final View chatRow;
+        final View commentsButton;
 
         InfoHolder(View view) {
             super(view);
@@ -499,6 +502,8 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             subscribe = view.findViewById(R.id.info_subscribe);
             chaptersBox = view.findViewById(R.id.info_chapters_box);
             chatRow = view.findViewById(R.id.info_chat_row);
+            commentsButton = view.findViewById(R.id.info_action_comments);
+            commentsButton.setOnClickListener(v -> mListener.onCommentsClicked());
             view.findViewById(R.id.info_action_chat).setOnClickListener(v -> mListener.onChatClicked());
 
             RecyclerView chapters = view.findViewById(R.id.info_chapters);
@@ -559,6 +564,8 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             subscribe.setVisibility(hasAuthor ? View.VISIBLE : View.INVISIBLE);
 
             chaptersBox.setVisibility(mChapters.isEmpty() ? View.GONE : View.VISIBLE);
+            // Los vivos y próximos no tienen comentarios (en vivo ya está el chat)
+            commentsButton.setVisibility(mVideo != null && (mVideo.isLive || mVideo.isUpcoming) ? View.GONE : View.VISIBLE);
             chatRow.setVisibility(mChatAvailable && !mChatSheetShown ? View.VISIBLE : View.GONE);
         }
 

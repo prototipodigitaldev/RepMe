@@ -53,6 +53,10 @@ import com.liskovsoft.smartyoutubetv2.common.exoplayer.other.SubtitleManager;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
+import com.liskovsoft.sharedutils.rx.RxHelper;
+import com.liskovsoft.youtubeapi.service.YouTubeMediaItemService;
+import io.reactivex.Observable;
 import io.reactivex.disposables.Disposable;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager;
@@ -118,6 +122,12 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private ChatAdapter mChatAdapter;
     private View mChatSheet;
     private boolean mChatClosedByUser;
+    // Panel de comentarios (solo lectura): sube sobre la lista inferior; el video sigue sonando arriba
+    private View mCommentsSheet;
+    private CommentsAdapter mCommentsAdapter;
+    private RecyclerView mCommentsList;
+    private boolean mCommentsOpen;
+    private Disposable mCommentsAction;
     // Solo audio (videos de Música): el renderer de video se apaga y una carátula tapa la superficie, bajo los controles
     private ImageView mCover;
     private boolean mAudioOnly;
@@ -261,6 +271,11 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             }
 
             @Override
+            public void onCommentsClicked() {
+                openComments();
+            }
+
+            @Override
             public void onChatClicked() {
                 if (mChatReceiver != null) {
                     mChatClosedByUser = false;
@@ -288,6 +303,15 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             mChatClosedByUser = true; // sigue recibiendo mensajes
             updateChatSheet();
         });
+
+        mCommentsSheet = mRoot.findViewById(R.id.comments_sheet);
+        mCommentsList = mRoot.findViewById(R.id.comments_list);
+        mCommentsAdapter = new CommentsAdapter(mRoot.findViewById(R.id.comments_status));
+        mCommentsList.setLayoutManager(new LinearLayoutManager(activity));
+        mCommentsList.setAdapter(mCommentsAdapter);
+        mCommentsList.setItemAnimator(null);
+        mCommentsAdapter.setLoadMore(last -> loadCommentsPage(last.getNextCommentsKey()));
+        mRoot.findViewById(R.id.comments_close).setOnClickListener(v -> closeComments());
 
         mFullscreenButton.setOnClickListener(v -> toggleFullscreen());
         // Barra superior: salir (igual que atrás), CC y ajustes. Viven en el controlador, así que se esconden con él
@@ -384,6 +408,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     public void onDestroy() {
         super.onDestroy();
         mDestroyed = true;
+        RxHelper.disposeActions(mCommentsAction);
         MiniPlayerView.setCovered(false);
         if (mVelocity != null) {
             mVelocity.recycle();
@@ -618,10 +643,60 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
      * La hoja se ve solo con receptor, en vertical, sin Shorts y si el usuario no la cerró.
      * En horizontal se oculta y al volver a vertical reaparece (mChatClosedByUser no cambia).
      */
+    /** Abre el panel y carga los comentarios del video actual (metadata para la clave, luego la primera tanda). */
+    private void openComments() {
+        Video video = mVideo;
+        if (video == null || video.videoId == null || video.isLive || video.isUpcoming || mCommentsOpen) {
+            return;
+        }
+
+        mCommentsOpen = true;
+        mCommentsAdapter.reset();
+        updateCommentsSheet();
+
+        RxHelper.disposeActions(mCommentsAction);
+        Observable<MediaItemMetadata> metadata = video.mediaItem != null
+                ? YouTubeMediaItemService.instance().getMetadataObserve(video.mediaItem)
+                : YouTubeMediaItemService.instance().getMetadataObserve(video.videoId, video.getPlaylistId(), video.playlistIndex, video.playlistParams);
+        mCommentsAction = metadata.subscribe(
+                m -> {
+                    if (mCommentsOpen && m.getCommentsKey() != null) {
+                        loadCommentsPage(m.getCommentsKey());
+                    } else {
+                        mCommentsList.post(() -> mCommentsAdapter.addGroup(null)); // comentarios desactivados
+                    }
+                },
+                error -> mCommentsList.post(() -> mCommentsAdapter.addGroup(null)));
+    }
+
+    private void loadCommentsPage(String key) {
+        RxHelper.disposeActions(mCommentsAction);
+        mCommentsAction = YouTubeServiceManager.instance().getCommentsService().getCommentsObserve(key).subscribe(
+                group -> mCommentsList.post(() -> mCommentsAdapter.addGroup(group)),
+                error -> mCommentsList.post(() -> mCommentsAdapter.addGroup(null)));
+    }
+
+    /** Cierra el panel y suelta la descarga y las filas; no toca el player. */
+    private void closeComments() {
+        if (!mCommentsOpen) {
+            return;
+        }
+        mCommentsOpen = false;
+        RxHelper.disposeActions(mCommentsAction);
+        mCommentsAdapter.reset();
+        updateCommentsSheet();
+    }
+
+    private void updateCommentsSheet() {
+        boolean show = mCommentsOpen && !isLandscape() && !(mShorts != null && mShorts.isActive());
+        mCommentsSheet.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
     private void updateChatSheet() {
         boolean show = mChatReceiver != null && !mChatClosedByUser && !isLandscape() && !(mShorts != null && mShorts.isActive());
         mChatSheet.setVisibility(show ? View.VISIBLE : View.GONE);
         mAdapter.setChatSheetShown(show);
+        updateCommentsSheet(); // mismas condiciones de pantalla que el chat
     }
 
     /**
@@ -1672,6 +1747,11 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
     /** Atrás (botón del sistema, la X de la barra superior o la pantalla Canción). */
     void handleBack() {
+        if (mCommentsOpen) {
+            closeComments();
+            return;
+        }
+
         // Con la hoja de Siguientes abierta, atrás solo la cierra
         if (mSong != null && mSong.handleBack()) {
             return;
@@ -2417,6 +2497,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         // Última canción de Música: al volver a la sección (aunque la app se haya cerrado) el mini reproductor la ofrece
         if (!sameVideo && mMusicSession && item != null && item.videoId != null && !item.isLive && getContext() != null) {
             MobileSettings.setLastMusicSong(getContext(), item.toString());
+        }
+        if (!sameVideo) {
+            closeComments(); // los comentarios eran del video anterior
         }
         mAdapter.setVideo(item);
         mShorts.onVideo(item);

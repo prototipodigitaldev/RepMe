@@ -17,7 +17,11 @@ import android.widget.RadioButton;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
 import com.liskovsoft.sharedutils.mylogger.Log;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.CommentsReceiver;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
@@ -31,7 +35,7 @@ import java.util.List;
  * Vista móvil de AppDialogView (selector de cuentas y otros diálogos de opciones). Equivale a
  * AppDialogActivity + AppDialogFragment (TV), sin Leanback: una Activity con tema de diálogo y una lista simple.<br/>
  * Soporta categorías de tipo radio, casillas, interruptor, botón, lista de textos y texto largo.
- * Chat y comentarios no se soportan aún: se omiten con una línea en el log.
+ * Comentarios se pintan con CommentsAdapter; el chat no se soporta aún: se omite con una línea en el log.
  */
 public class MobileAppDialogActivity extends MotherActivity implements AppDialogView {
     private static final String TAG = MobileAppDialogActivity.class.getSimpleName();
@@ -43,6 +47,8 @@ public class MobileAppDialogActivity extends MotherActivity implements AppDialog
     private boolean mIsOverlay;
     private boolean mIsFinished;
     private int mId;
+    // Receptor de comentarios activo: se suelta al destruir para no retener la Activity
+    private CommentsReceiver mCommentsReceiver;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -71,6 +77,11 @@ public class MobileAppDialogActivity extends MotherActivity implements AppDialog
     @Override
     protected void onDestroy() {
         super.onDestroy();
+
+        if (mCommentsReceiver != null) {
+            mCommentsReceiver.setCallback(null);
+            mCommentsReceiver = null;
+        }
 
         if (mPresenter != null && mPresenter.getView() == this) {
             mPresenter.onViewDestroyed();
@@ -218,7 +229,12 @@ public class MobileAppDialogActivity extends MotherActivity implements AppDialog
             return;
         }
 
-        if (category.type == OptionCategory.TYPE_CHAT || category.type == OptionCategory.TYPE_COMMENTS) {
+        if (category.type == OptionCategory.TYPE_COMMENTS) {
+            addComments(category);
+            return;
+        }
+
+        if (category.type == OptionCategory.TYPE_CHAT) {
             Log.e(TAG, "Tipo de categoría no soportado en móvil: %d", category.type);
             return;
         }
@@ -256,6 +272,33 @@ public class MobileAppDialogActivity extends MotherActivity implements AppDialog
             default:
                 Log.e(TAG, "Tipo de categoría desconocido: %d", category.type);
         }
+    }
+
+    /** Comentarios: lista con altura fija (la hoja es un ScrollView) alimentada por el receptor de la categoría. */
+    private void addComments(OptionCategory category) {
+        if (category.options.isEmpty() || category.options.get(0).getCommentsReceiver() == null) {
+            return;
+        }
+
+        FrameLayout box = new FrameLayout(this);
+        TextView status = new TextView(this);
+        status.setTextColor(COLOR_TEXT_DIM);
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(dp(24), dp(24), dp(24), dp(24));
+
+        RecyclerView list = new RecyclerView(this);
+        list.setLayoutManager(new LinearLayoutManager(this));
+        list.setItemAnimator(null);
+        CommentsAdapter adapter = new CommentsAdapter(status);
+        list.setAdapter(adapter);
+        box.addView(list, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        box.addView(status, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        mContent.addView(box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.round(getResources().getDisplayMetrics().heightPixels * 0.6f)));
+
+        mCommentsReceiver = category.options.get(0).getCommentsReceiver();
+        adapter.attach(mCommentsReceiver, list);
     }
 
     private void addRadioList(OptionCategory category) {

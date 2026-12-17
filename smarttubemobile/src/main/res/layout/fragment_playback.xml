@@ -64,6 +64,8 @@
             android:clipToPadding="false" />
 
         <include layout="@layout/view_live_chat" />
+
+        <include layout="@layout/view_comments" />
     </FrameLayout>
 </LinearLayout>
 </FrameLayout>

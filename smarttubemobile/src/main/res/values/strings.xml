@@ -48,6 +48,10 @@
     <string name="song_dislike">No me gusta</string>
     <string name="live_chat_title">Chat en vivo</string>
     <string name="live_chat_close">Cerrar chat</string>
+    <string name="comments_title">Comentarios</string>
+    <string name="comments_close">Cerrar comentarios</string>
+    <string name="comments_loading">Cargando comentarios…</string>
+    <string name="comments_empty">No hay comentarios</string>
     <string name="mobile_music_mark">Agregar a Música</string>
     <string name="mobile_music_unmark">Quitar de Música</string>
     <string name="mobile_music_removed">Se quitó de Música</string>
