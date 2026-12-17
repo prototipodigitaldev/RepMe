@@ -4,6 +4,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.text.Layout;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.Gravity;
@@ -99,7 +100,7 @@ public class MarqueeTitleView extends AppCompatTextView {
         stop();
         int avail = getWidth() - getTotalPaddingLeft() - getTotalPaddingRight();
         CharSequence t = getText();
-        float tw = avail > 0 && t != null ? getPaint().measureText(t, 0, t.length()) : 0f;
+        float tw = avail > 0 && t != null ? Layout.getDesiredWidth(t, getPaint()) : 0f;
         boolean over = avail > 0 && tw > avail;
         mMax = over ? (int) Math.ceil(tw - avail) : 0;
         // La primera vez se aplica siempre: android:singleLine deja horizontallyScrolling en true y, con el texto centrado,
