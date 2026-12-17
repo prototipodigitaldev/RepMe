@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tarjeta de categoría del buscador de Música (campo vacío): el color se pone en código -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="88dp"
+    android:layout_margin="6dp"
+    android:ellipsize="end"
+    android:maxLines="2"
+    android:padding="14dp"
+    android:textColor="#FFFFFF"
+    android:textSize="17sp"
+    android:textStyle="bold" />

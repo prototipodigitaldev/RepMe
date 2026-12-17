@@ -169,4 +169,15 @@
     <string name="set_live_chat">Mostrar chat en vivo</string>
     <string name="set_on">Activado</string>
     <string name="set_off">Desactivado</string>
+    <!-- Buscador de Música -->
+    <string name="mobile_msearch_lists">Listas</string>
+    <string name="mobile_msearch_albums">Álbumes</string>
+    <string name="mobile_msearch_songs">Canciones</string>
+    <string name="mobile_msearch_song">Canción</string>
+    <string name="mobile_msearch_cat_music">Música</string>
+    <string name="mobile_msearch_cat_podcasts">Podcasts</string>
+    <string name="mobile_msearch_cat_instrumental">Instrumental</string>
+    <string name="mobile_msearch_cat_relax">Relajación</string>
+    <string name="mobile_msearch_cat_nature">Naturaleza</string>
+    <string name="mobile_msearch_cat_focus">Para concentrarse</string>
 </resources>

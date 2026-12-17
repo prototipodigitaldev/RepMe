@@ -61,6 +61,16 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
+        <!-- Solo en Música con el campo vacío: cuadrícula de categorías (tapa los resultados anteriores) -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/search_categories"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/nav_bg"
+            android:clipToPadding="false"
+            android:padding="10dp"
+            android:visibility="gone" />
+
         <!-- Sugerencias: cubren los resultados mientras se escribe -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/search_suggestions"

@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.mobile;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -22,9 +23,15 @@ import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.liskovsoft.mediaserviceinterfaces.ContentService;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
+import com.liskovsoft.mediaserviceinterfaces.data.SearchOptions;
+import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.search.MediaServiceSearchTagProvider;
@@ -32,9 +39,13 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.search.vineyard.Tag;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.ChannelUploadsPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.SearchView;
+import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+
+import io.reactivex.disposables.CompositeDisposable;
 
 /**
  * Buscador móvil estilo app de YouTube: campo de texto, sugerencias (o historial con el campo vacío) y resultados.
@@ -70,6 +81,25 @@ public class SearchFragment extends Fragment implements SearchView {
     private boolean mHasResults;
     private boolean mImeOpen;
 
+    // ---- Solo con mFromMusic (buscador de Música) ----
+    private static final String TAG = "SearchFragment";
+    private static final int MAX_ROW_ITEMS = 20;
+    private static final int[] CATEGORY_COLORS = {0xFFE8115B, 0xFF477D95, 0xFF8D67AB, 0xFF148A08, 0xFFBA5D07, 0xFF1E3264};
+    private static final int[] CATEGORY_NAMES = {R.string.mobile_msearch_cat_music, R.string.mobile_msearch_cat_podcasts,
+            R.string.mobile_msearch_cat_instrumental, R.string.mobile_msearch_cat_relax, R.string.mobile_msearch_cat_nature,
+            R.string.mobile_msearch_cat_focus};
+    private MusicSearchAdapter mMusicAdapter;
+    private RecyclerView mCategoryList;
+    // Peticiones de canal, listas y página del canal; se cancelan al buscar de nuevo o al salir
+    private final CompositeDisposable mMusicBag = new CompositeDisposable();
+    // Cada búsqueda lleva un número: las respuestas de una anterior que ya estaban en cola de la UI se descartan
+    private int mMusicGen;
+    private Video mArtist;
+    // Estantes de la página del artista (para abrirlo y para sacar los álbumes)
+    private final List<MediaGroup> mArtistGroups = new ArrayList<>();
+    private boolean mArtistLoading;
+    private boolean mOpenArtistWhenLoaded;
+
     private final Runnable mSuggestRunnable = this::requestSuggestions;
 
     @Override
@@ -93,6 +123,9 @@ public class SearchFragment extends Fragment implements SearchView {
 
         mPresenter = SearchPresenter.instance(requireActivity());
 
+        if (mFromMusic) {
+            setupMusicResults(root);
+        } else {
         mAdapter = new PlaylistVideoAdapter(mVideos, getResources().getDisplayMetrics().widthPixels, false, new PlaylistVideoAdapter.Listener() {
             @Override
             public void onClick(Video video) {
@@ -118,10 +151,12 @@ public class SearchFragment extends Fragment implements SearchView {
             }
         });
 
+        }
+
         RecyclerView list = root.findViewById(R.id.search_results);
         final LinearLayoutManager layoutManager = new LinearLayoutManager(requireContext());
         list.setLayoutManager(layoutManager);
-        list.setAdapter(mAdapter);
+        list.setAdapter(mFromMusic ? mMusicAdapter : mAdapter);
 
         // Más resultados: al acercarse al final, una vez por cada "último video"
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -131,7 +166,9 @@ public class SearchFragment extends Fragment implements SearchView {
                     return;
                 }
 
-                if (layoutManager.findLastVisibleItemPosition() >= mVideos.size() - 3) {
+                // En Música la lista lleva también las secciones de arriba: se cuenta sobre el total de filas
+                int total = mFromMusic ? mMusicAdapter.getItemCount() : mVideos.size();
+                if (layoutManager.findLastVisibleItemPosition() >= total - 3) {
                     Video lastVideo = mVideos.get(mVideos.size() - 1);
 
                     if (lastVideo != mLastScrollEndVideo) {
@@ -170,6 +207,7 @@ public class SearchFragment extends Fragment implements SearchView {
                     return;
                 }
                 mClearButton.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE);
+                updateCategories();
 
                 if (!mSettingText) {
                     scheduleSuggestions();
@@ -224,6 +262,7 @@ public class SearchFragment extends Fragment implements SearchView {
         super.onViewCreated(view, savedInstanceState);
 
         // Igual que TV: setView y onViewInitialized cuando la vista ya está armada
+        updateCategories();
         mPresenter.setView(this);
         mPresenter.onViewInitialized();
     }
@@ -246,6 +285,10 @@ public class SearchFragment extends Fragment implements SearchView {
         mHandler.removeCallbacks(mSuggestRunnable);
         mWantedQuery = null;
         // Se anula todo lo de la vista: los avisos tardíos del presenter se descartan en runOnUi
+        mMusicBag.clear();
+        mMusicGen++;
+        mMusicAdapter = null;
+        mCategoryList = null;
         mAdapter = null;
         mSuggestionAdapter = null;
         mInput = null;
@@ -315,6 +358,11 @@ public class SearchFragment extends Fragment implements SearchView {
 
     @SuppressWarnings("NotifyDataSetChanged")
     private void showSuggestions(List<Tag> tags, boolean history) {
+        // En Música el campo vacío muestra las categorías, no el historial
+        if (mFromMusic && history) {
+            hideSuggestions();
+            return;
+        }
         mSuggestions.clear();
         if (tags != null) {
             for (Tag tag : tags) {
@@ -345,6 +393,9 @@ public class SearchFragment extends Fragment implements SearchView {
         hideSuggestions();
         hideKeyboard();
         mHasResults = true;
+        if (mFromMusic) {
+            startMusicSections(text.trim());
+        }
         mPresenter.onSearch(text.trim());
     }
 
@@ -383,10 +434,260 @@ public class SearchFragment extends Fragment implements SearchView {
             return;
         }
         activity.runOnUiThread(() -> {
-            if (mAdapter != null && mInput != null && isAdded()) {
+            if ((mAdapter != null || mMusicAdapter != null) && mInput != null && isAdded()) {
                 action.run();
             }
         });
+    }
+
+    // ---- Buscador de Música (solo con mFromMusic) ----
+
+    /** Adaptador de resultados de Música y cuadrícula de categorías del campo vacío. */
+    private void setupMusicResults(View root) {
+        mMusicAdapter = new MusicSearchAdapter(mVideos, getResources().getDisplayMetrics().widthPixels,
+                getResources().getDisplayMetrics().density, new MusicSearchAdapter.Listener() {
+            @Override
+            public void onArtist(Video channel) {
+                openArtist();
+            }
+
+            @Override
+            public void onList(Video list) {
+                // Igual que una lista del buscador de Música de siempre
+                PlaybackFragment.sOpenedFromMusic = true;
+                PlaybackFragment.sOriginFresh = true;
+                ChannelUploadsPresenter.instance(requireActivity()).openChannel(list);
+            }
+
+            @Override
+            public void onSong(Video song) {
+                PlaybackFragment.sOpenedFromMusic = true;
+                PlaybackFragment.sOriginFresh = true;
+                PlaybackFragment.applyMusicMix(song);
+                mPresenter.onVideoItemClicked(song);
+            }
+
+            @Override
+            public void onLongClick(Video video) {
+                mPresenter.onVideoItemLongClicked(video);
+            }
+        });
+
+        mCategoryList = root.findViewById(R.id.search_categories);
+        mCategoryList.setLayoutManager(new GridLayoutManager(requireContext(), 2));
+        mCategoryList.setAdapter(new CategoryAdapter());
+    }
+
+    /** Las tarjetas de categoría solo se ven en Música con el campo vacío. */
+    private void updateCategories() {
+        if (mCategoryList == null || mInput == null) {
+            return;
+        }
+        boolean show = mInput.length() == 0;
+        mCategoryList.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            hideSuggestions();
+        }
+    }
+
+    /** Lanza en paralelo las búsquedas de canal y de listas (las canciones van por el presenter, como siempre). */
+    private void startMusicSections(String text) {
+        mMusicBag.clear();
+        final int gen = ++mMusicGen;
+        mArtist = null;
+        mArtistGroups.clear();
+        mArtistLoading = false;
+        mOpenArtistWhenLoaded = false;
+        mMusicAdapter.clearSections();
+
+        final ContentService service = YouTubeServiceManager.instance().getContentService();
+
+        mMusicBag.add(service.getSearchObserve(text, SearchOptions.TYPE_CHANNEL).subscribe(
+                groups -> {
+                    List<Video> found = collectVideos(groups, 1, true);
+                    runOnUi(() -> {
+                        if (gen == mMusicGen && !found.isEmpty()) {
+                            onArtistFound(service, found.get(0), gen);
+                        }
+                    });
+                },
+                error -> Log.e(TAG, "búsqueda de canal: %s", error.getMessage())));
+
+        mMusicBag.add(service.getSearchObserve(text, SearchOptions.TYPE_PLAYLIST).subscribe(
+                groups -> {
+                    List<Video> found = collectVideos(groups, MAX_ROW_ITEMS, false);
+                    runOnUi(() -> {
+                        if (gen == mMusicGen && !found.isEmpty()) {
+                            mMusicAdapter.setLists(found);
+                        }
+                    });
+                },
+                error -> Log.e(TAG, "búsqueda de listas: %s", error.getMessage())));
+    }
+
+    /** Aplana los estantes en videos (hasta max); channels=true deja solo canales, false deja solo listas (no canales). */
+    private static List<Video> collectVideos(List<MediaGroup> groups, int max, boolean channels) {
+        List<Video> out = new ArrayList<>();
+        if (groups == null) {
+            return out;
+        }
+        for (MediaGroup mediaGroup : groups) {
+            if (mediaGroup == null || mediaGroup.getMediaItems() == null) {
+                continue;
+            }
+            VideoGroup group = VideoGroup.from(mediaGroup);
+            // NOTA: no se usa group.getVideos(): lanza NullPointerException si el grupo no tiene lista
+            for (int i = 0; i < group.getSize() && out.size() < max; i++) {
+                Video video = group.get(i);
+                if (video == null || video.isContinuation()) {
+                    continue;
+                }
+                // Las listas de la búsqueda nueva (lockup) llegan sin playlistId: su browseId es «VL» + id de lista,
+                // así que parecen canales. Se reconocen por ese prefijo y se les completa el playlistId.
+                if (video.playlistId == null && video.channelId != null && video.channelId.startsWith("VL")) {
+                    if (channels) {
+                        continue;
+                    }
+                    video.playlistId = video.channelId.substring(2);
+                }
+                if (video.isChannel() == channels && (channels || video.hasPlaylist())) {
+                    out.add(video);
+                }
+            }
+            if (out.size() >= max) {
+                break;
+            }
+        }
+        return out;
+    }
+
+    /** Llegó el canal del artista: se muestra y se pide su página para sacar los álbumes (y para abrirlo al tocarlo). */
+    private void onArtistFound(ContentService service, Video artist, int gen) {
+        mArtist = artist;
+        mMusicAdapter.setArtist(artist);
+        mArtistLoading = true;
+
+        MediaItem item = artist.mediaItem;
+        mMusicBag.add((item != null ? service.getChannelObserve(item) : service.getChannelObserve(artist.channelId)).subscribe(
+                groups -> {
+                    // Los álbumes se convierten aquí, fuera del hilo principal
+                    List<Video> albums = new ArrayList<>();
+                    for (MediaGroup g : groups) {
+                        if (isAlbums(g)) {
+                            albums = collectVideos(Collections.singletonList(g), MAX_ROW_ITEMS, false);
+                            break;
+                        }
+                    }
+                    final List<Video> found = albums;
+                    runOnUi(() -> {
+                        if (gen != mMusicGen) {
+                            return;
+                        }
+                        mArtistGroups.addAll(groups);
+                        if (!found.isEmpty()) {
+                            mMusicAdapter.setAlbums(found);
+                        }
+                        if (mOpenArtistWhenLoaded) {
+                            openArtist();
+                        }
+                    });
+                },
+                error -> {
+                    Log.e(TAG, "página del canal: %s", error.getMessage());
+                    runOnUi(() -> artistLoadEnded(gen));
+                },
+                () -> runOnUi(() -> artistLoadEnded(gen))));
+    }
+
+    private void artistLoadEnded(int gen) {
+        if (gen != mMusicGen) {
+            return;
+        }
+        mArtistLoading = false;
+        if (mOpenArtistWhenLoaded) {
+            openArtist();
+        }
+    }
+
+    private static boolean isAlbums(MediaGroup group) {
+        String title = group != null ? group.getTitle() : null;
+        // «Álbumes» / «Albums»: se compara sin la inicial para no depender de mayúsculas ni tildes
+        return title != null && title.toLowerCase().contains("lbum") && group.getMediaItems() != null && !group.getMediaItems().isEmpty();
+    }
+
+    /**
+     * Abre el artista en la pantalla de lista que ya usa la app (la móvil no tiene pantalla de canal): su primer estante
+     * que no sea de álbumes. Si la página aún carga espera a que llegue; si falló, hace lo de siempre con un canal.
+     */
+    private void openArtist() {
+        if (mArtist == null) {
+            return;
+        }
+        MediaGroup pick = null;
+        for (MediaGroup g : mArtistGroups) {
+            if (g != null && g.getMediaItems() != null && !g.getMediaItems().isEmpty() && !isAlbums(g)) {
+                pick = g;
+                break;
+            }
+        }
+        if (pick == null) {
+            if (mArtistLoading) {
+                mOpenArtistWhenLoaded = true;
+            } else {
+                mOpenArtistWhenLoaded = false;
+                mPresenter.onVideoItemClicked(mArtist);
+            }
+            return;
+        }
+        mOpenArtistWhenLoaded = false;
+        PlaybackFragment.sOpenedFromMusic = true;
+        PlaybackFragment.sOriginFresh = true;
+        ChannelUploadsPresenter presenter = ChannelUploadsPresenter.instance(requireActivity());
+        presenter.clear();
+        presenter.setChannel(mArtist);
+        presenter.update(pick);
+    }
+
+    /** Tarjetas de color de la cuadrícula: al tocar una se escribe su nombre en el campo y se busca. */
+    private class CategoryAdapter extends RecyclerView.Adapter<CategoryAdapter.Holder> {
+        private final float mRadius = getResources().getDisplayMetrics().density * 12;
+
+        class Holder extends RecyclerView.ViewHolder {
+            final TextView label;
+
+            Holder(View v) {
+                super(v);
+                label = (TextView) v;
+                v.setOnClickListener(x -> {
+                    int pos = getBindingAdapterPosition();
+                    if (pos != RecyclerView.NO_POSITION && mInput != null) {
+                        String term = getString(CATEGORY_NAMES[pos]);
+                        setInputText(term);
+                        doSearch(term);
+                    }
+                });
+            }
+        }
+
+        @NonNull
+        @Override
+        public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            return new Holder(LayoutInflater.from(parent.getContext()).inflate(R.layout.item_search_category, parent, false));
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull Holder h, int position) {
+            h.label.setText(CATEGORY_NAMES[position]);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(CATEGORY_COLORS[position]);
+            bg.setCornerRadius(mRadius);
+            h.label.setBackground(bg);
+        }
+
+        @Override
+        public int getItemCount() {
+            return CATEGORY_NAMES.length;
+        }
     }
 
     // ---- SearchView ----
@@ -408,13 +709,22 @@ public class SearchFragment extends Fragment implements SearchView {
                     continue;
                 }
 
+                // En Música el canal y las listas van en sus secciones: aquí solo canciones sueltas
+                if (mFromMusic && (!video.hasVideo() || video.isMix())) {
+                    continue;
+                }
+
                 toAdd.add(video);
             }
 
             if (!toAdd.isEmpty()) {
                 int start = mVideos.size();
                 mVideos.addAll(toAdd);
-                mAdapter.notifyItemRangeInserted(start, toAdd.size());
+                if (mFromMusic) {
+                    mMusicAdapter.onSongsAdded(toAdd.size());
+                } else {
+                    mAdapter.notifyItemRangeInserted(start, toAdd.size());
+                }
             }
         });
     }
@@ -425,7 +735,11 @@ public class SearchFragment extends Fragment implements SearchView {
         runOnUi(() -> {
             mVideos.clear();
             mLastScrollEndVideo = null;
-            mAdapter.notifyDataSetChanged();
+            if (mFromMusic) {
+                mMusicAdapter.onSongsCleared();
+            } else {
+                mAdapter.notifyDataSetChanged();
+            }
         });
     }
 
