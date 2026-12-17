@@ -6,6 +6,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -59,6 +60,9 @@ final class SongRow {
         ViewGroup.LayoutParams more = h.more.getLayoutParams();
         more.width = dp(40, dm);
         more.height = dp(40, dm);
+        ViewGroup.LayoutParams grip = h.handle.getLayoutParams();
+        grip.width = dp(32, dm);
+        grip.height = dp(40, dm);
     }
 
     private static int dp(float value, DisplayMetrics dm) {
@@ -71,6 +75,7 @@ final class SongRow {
         final TextView subtitle;
         final TextView duration;
         final ImageButton more;
+        final ImageView handle;
 
         Holder(View view) {
             super(view);
@@ -79,6 +84,7 @@ final class SongRow {
             subtitle = view.findViewById(R.id.song_subtitle);
             duration = view.findViewById(R.id.song_duration);
             more = view.findViewById(R.id.song_row_more);
+            handle = view.findViewById(R.id.song_row_handle);
             // Con qué densidad se infló esta fila (ver refit)
             DisplayMetrics dm = view.getResources().getDisplayMetrics();
             density = dm.density;
@@ -108,6 +114,8 @@ final class SongRow {
     /** label: lo que va en lugar del número; current: canción en curso (▶ y título en color de acento). */
     static void bind(@NonNull Holder h, Video video, String label, boolean current, Listener listener) {
         refit(h);
+        h.handle.setVisibility(View.GONE); // filas recicladas: solo la hoja «Siguientes» la muestra, tras enlazar
+        h.handle.setOnTouchListener(null);
         h.number.setText(current ? "▶" : label);
         h.number.setTextColor(current ? ACCENT : NUMBER_COLOR); // las filas se reciclan: siempre se fija el color
         h.title.setTextColor(current ? ACCENT : TITLE_COLOR);

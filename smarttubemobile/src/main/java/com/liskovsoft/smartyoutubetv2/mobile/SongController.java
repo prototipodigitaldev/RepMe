@@ -8,6 +8,7 @@ import android.graphics.Outline;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -19,6 +20,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
 import androidx.palette.graphics.Palette;
+import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -37,6 +39,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerU
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -68,6 +71,15 @@ final class SongController {
         /** Menú del video de la hoja (el mismo de las sugerencias de la lista normal). */
         void onVideoLongClicked(Video video);
 
+        /** Soltó una fila de la cola del usuario: la cola completa en el nuevo orden. */
+        void onQueueReordered(List<Video> newOrder);
+
+        /** Con lista: soltó una fila; todo lo que sigue a la actual (cola y resto) en el nuevo orden. */
+        void onNextReordered(List<Video> newNext);
+
+        /** Deslizó una fila fuera de «Siguientes» (solo esta sesión): fromQueue = era de la cola del usuario. */
+        void onRemoveFromNext(Video video, boolean fromQueue);
+
         /** Lista de la pestaña «Siguientes». */
         Sheet getNextSongs();
 
@@ -94,12 +106,15 @@ final class SongController {
         final int current;
         final int queueStart;
         final int queueCount;
+        /** Primera fila del resto de la lista (tras la cola) si se puede reordenar; -1 si no (radio/mix). */
+        final int tailStart;
 
-        Sheet(List<Video> items, int current, int queueStart, int queueCount) {
+        Sheet(List<Video> items, int current, int queueStart, int queueCount, int tailStart) {
             this.items = items;
             this.current = current;
             this.queueStart = queueStart;
             this.queueCount = queueCount;
+            this.tailStart = tailStart;
         }
     }
 
@@ -134,6 +149,7 @@ final class SongController {
     private TextView mSheetEmpty;
     private RecyclerView mSheetList;
     private final SheetAdapter mSheetAdapter = new SheetAdapter();
+    private ItemTouchHelper mTouchHelper;
     // Hoja de «Siguientes» abierta
     private boolean mSheetOpen;
     // Invalida el resultado de Palette de una carátula anterior
@@ -954,6 +970,8 @@ final class SongController {
 
         mSheetList.setLayoutManager(new LinearLayoutManager(mActivity));
         mSheetList.setAdapter(mSheetAdapter);
+        mTouchHelper = new ItemTouchHelper(mSheetAdapter.mTouchCallback);
+        mTouchHelper.attachToRecyclerView(mSheetList);
     }
 
     private final class SheetAdapter extends RecyclerView.Adapter<SongRow.Holder> {
@@ -961,6 +979,9 @@ final class SongController {
         private int mCurrent = -1;
         private int mQueueStart;
         private int mQueueCount;
+        private int mTailStart = -1;
+        // Bloque movido durante el arrastre (1 cola, 2 resto): al soltar se escribe solo ese
+        private int mDirtyBlock;
 
         /**
          * Actualiza con la hoja abierta: si solo se agregaron filas al final (llegó una página) o cambió la fila
@@ -968,7 +989,7 @@ final class SongController {
          */
         void update(Sheet sheet) {
             int old = mItems.size();
-            boolean append = sheet.items.size() >= old && sheet.queueStart == mQueueStart && sheet.queueCount == mQueueCount;
+            boolean append = sheet.items.size() >= old && sheet.queueStart == mQueueStart && sheet.queueCount == mQueueCount && sheet.tailStart == mTailStart;
             for (int i = 0; append && i < old; i++) {
                 append = mItems.get(i) == sheet.items.get(i);
             }
@@ -1003,8 +1024,103 @@ final class SongController {
             mCurrent = sheet == null ? -1 : sheet.current;
             mQueueStart = sheet == null ? 0 : sheet.queueStart;
             mQueueCount = sheet == null ? 0 : sheet.queueCount;
+            mTailStart = sheet == null ? -1 : sheet.tailStart;
             notifyDataSetChanged();
         }
+
+        /**
+         * Bloque reordenable de la fila (1) o 0 = fija. Con lista, todo lo que sigue a la actual (cola del usuario y resto)
+         * es un solo bloque, como lo ve el usuario; sin lista (mix) solo se mueve la cola.
+         */
+        int block(int position) {
+            if (position < 0 || position >= mItems.size()) {
+                return 0;
+            }
+            if (mTailStart >= 0) {
+                return position >= mQueueStart ? 1 : 0;
+            }
+            return position >= mQueueStart && position < mQueueStart + mQueueCount ? 1 : 0;
+        }
+
+        private boolean isQueueRow(int position) {
+            return position >= mQueueStart && position < mQueueStart + mQueueCount;
+        }
+
+        /** Mover dentro de su bloque (agarradera) y quitar deslizando; el modelo del host se escribe al soltar. */
+        final ItemTouchHelper.Callback mTouchCallback = new ItemTouchHelper.Callback() {
+            @Override
+            public int getMovementFlags(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
+                int pos = vh.getBindingAdapterPosition();
+                return pos < 0 || block(pos) == 0 ? 0
+                        : makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN, ItemTouchHelper.START | ItemTouchHelper.END);
+            }
+
+            @Override
+            public boolean isLongPressDragEnabled() {
+                return false;
+            }
+
+            @Override
+            public boolean canDropOver(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder current, @NonNull RecyclerView.ViewHolder target) {
+                return block(current.getBindingAdapterPosition()) == block(target.getBindingAdapterPosition());
+            }
+
+            @Override
+            public boolean onMove(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh, @NonNull RecyclerView.ViewHolder target) {
+                int from = vh.getBindingAdapterPosition();
+                int to = target.getBindingAdapterPosition();
+                int b = block(from);
+                if (from < 0 || to < 0 || b == 0 || b != block(to)) {
+                    return false;
+                }
+                Collections.swap(mItems, from, to);
+                mDirtyBlock = b;
+                notifyItemMoved(from, to); // solo mueve la fila; nada se recarga durante el arrastre
+                return true;
+            }
+
+            @Override
+            public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
+                super.clearView(rv, vh);
+                if (mDirtyBlock == 0) {
+                    return;
+                }
+                mDirtyBlock = 0;
+                if (mTailStart >= 0) {
+                    // Con lista la cola se disuelve en ella: el host la deja vacía y la hoja se vuelve a pedir
+                    mHost.onNextReordered(new ArrayList<>(mItems.subList(mQueueStart, mItems.size())));
+                    mSheetList.post(SongController.this::refreshSheet);
+                } else {
+                    mHost.onQueueReordered(new ArrayList<>(mItems.subList(mQueueStart, mQueueStart + mQueueCount)));
+                }
+            }
+
+            @Override
+            public void onSwiped(@NonNull RecyclerView.ViewHolder vh, int direction) {
+                int pos = vh.getBindingAdapterPosition();
+                int b = pos < 0 ? 0 : block(pos);
+                if (b == 0) {
+                    return;
+                }
+                boolean fromQueue = isQueueRow(pos);
+                Video video = mItems.remove(pos);
+                if (fromQueue) {
+                    mQueueCount--;
+                    if (mTailStart >= 0) {
+                        mTailStart--;
+                    }
+                }
+                notifyItemRemoved(pos);
+                if (!fromQueue && pos < mItems.size()) {
+                    notifyItemRangeChanged(pos, mItems.size() - pos); // renumera
+                }
+                mHost.onRemoveFromNext(video, fromQueue);
+                if (mItems.isEmpty()) {
+                    mSheetEmpty.setVisibility(View.VISIBLE);
+                    mSheetList.setVisibility(View.GONE);
+                }
+            }
+        };
 
         private final SongRow.Listener mRowListener = new SongRow.Listener() {
             @Override
@@ -1031,6 +1147,16 @@ final class SongController {
             // Número real en la lista: las filas de la cola no cuentan; ellas llevan «+»
             String label = queued ? "+" : String.valueOf(position + 1 - (mQueueCount > 0 && position >= mQueueStart + mQueueCount ? mQueueCount : 0));
             SongRow.bind(holder, mItems.get(position), label, position == mCurrent, mRowListener);
+            if (block(position) != 0) {
+                // Agarradera: el arrastre empieza al tocarla (el toque largo de la fila abre el menú)
+                holder.handle.setVisibility(View.VISIBLE);
+                holder.handle.setOnTouchListener((v, e) -> {
+                    if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                        mTouchHelper.startDrag(holder);
+                    }
+                    return false;
+                });
+            }
         }
 
         @Override

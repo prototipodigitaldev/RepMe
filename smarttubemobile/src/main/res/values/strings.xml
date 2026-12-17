@@ -36,6 +36,8 @@
     <string name="mode_music">Canción</string>
     <string name="mode_video">Video</string>
     <string name="song_tab_next">Siguientes</string>
+    <string name="song_move">Mover</string>
+    <string name="song_removed">Quitada de Siguientes</string>
     <string name="song_queue_empty">No hay más en la cola</string>
     <string name="song_back">Volver</string>
     <string name="song_shuffle">Aleatorio</string>

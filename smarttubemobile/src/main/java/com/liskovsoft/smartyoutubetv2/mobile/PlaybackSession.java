@@ -107,7 +107,9 @@ final class PlaybackSession {
 
             @Override
             public void onSkipToNext(Player p, ControlDispatcher dispatcher) {
-                presenter.onNextClicked();
+                if (!PlaybackFragment.skipNextInSongList()) {
+                    presenter.onNextClicked();
+                }
             }
 
             @Override

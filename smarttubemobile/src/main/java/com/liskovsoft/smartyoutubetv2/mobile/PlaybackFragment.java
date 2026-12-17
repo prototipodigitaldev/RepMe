@@ -677,6 +677,8 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     // Lista completa de la playlist en curso (sesión de Música): no se encoge con las recargas de página del adapter
     private List<Video> mSongList;
     private String mSongListId;
+    // videoId quitados de «Siguientes» en esta sesión: la paginación no debe volver a agregarlos
+    private final HashSet<String> mSongRemoved = new HashSet<>();
     // Canción | Video elegido en esta sesión de Música; se olvida al salir (no va a ajustes)
     private boolean mMusicAudioOnly;
 
@@ -700,6 +702,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private void setSongList(List<Video> list, String listId) {
         stopSongPaging();
         mSongGen++;
+        mSongRemoved.clear();
         mSongList = list;
         mSongListId = list == null ? null : listId;
         mSongNext = null;
@@ -768,7 +771,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         }
         final List<Video> list = mSongList;
         final String listId = mSongListId;
-        HashSet<String> ids = new HashSet<>();
+        HashSet<String> ids = new HashSet<>(mSongRemoved);
         for (Video v : list) {
             ids.add(v.videoId);
         }
@@ -876,7 +879,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         if (section.size() <= mSongList.size()) {
             return;
         }
-        HashSet<String> ids = new HashSet<>();
+        HashSet<String> ids = new HashSet<>(mSongRemoved);
         for (Video v : mSongList) {
             ids.add(v.videoId);
         }
@@ -937,6 +940,91 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Botón Siguiente en sesión de Música con lista y cola vacía: sigue mSongList[idx+1] como al terminar el tema, para
+     * que el orden armado en «Siguientes» valga también aquí (common sigue el mix/relacionados, no esta lista).
+     * Devuelve false si debe decidir common (aleatorio, cola del usuario, sin lista, última de la lista).
+     */
+    /** Para la notificación / sesión de medios: misma lógica, solo si el fragmento de la sesión de música sigue vivo. */
+    static boolean skipNextInSongList() {
+        PlaybackFragment f = sInstance;
+        return f != null && f.isAdded() && f.onNextFromSongList();
+    }
+
+    private boolean onNextFromSongList() {
+        if (!mMusicSession || mSongList == null || mVideo == null || mVideo.finishOnEnded || Playlist.instance().getNext() != null
+                || PlayerData.instance(requireContext()).getPlaybackMode() == PlayerConstants.PLAYBACK_MODE_SHUFFLE) {
+            return false;
+        }
+        int idx = songIndex(mVideo);
+        if (idx < 0 || idx + 1 >= mSongList.size()) {
+            return false;
+        }
+        openSuggestion(mSongList.get(idx + 1));
+        return true;
+    }
+
+    /** Soltó la cola del usuario en otro orden: se reescribe en Playlist sin tocar :common. */
+    private void reorderQueue(List<Video> newOrder) {
+        Playlist playlist = Playlist.instance();
+        // Primero se sacan todas y luego se agregan en orden: add() deja cada una al final y, si fuera ya la última,
+        // movería el índice de la actual
+        for (Video v : newOrder) {
+            playlist.remove(v);
+        }
+        for (Video v : newOrder) {
+            playlist.add(v);
+        }
+    }
+
+    /**
+     * Con lista, todo lo que sigue a la actual es una sola lista para el usuario: la cola de Playlist se disuelve en
+     * mSongList tras la actual, en el orden de la hoja. La copia vieja de cada tema más abajo se quita (las de antes de
+     * la actual no se tocan). Lo que llegó por paginación mientras arrastraba se conserva al final.
+     */
+    private void reorderNext(List<Video> newNext) {
+        int cur = songIndex(mVideo);
+        if (mSongList == null || cur < 0) {
+            return;
+        }
+        List<Video> queue = Playlist.instance().getAllAfterCurrent();
+        if (queue != null) {
+            for (Video v : new ArrayList<>(queue)) { // copia: getAllAfterCurrent es una vista
+                Playlist.instance().remove(v);
+            }
+        }
+        // Un tema en la cola y también más abajo en la lista aparece dos veces en la hoja: se queda la primera copia
+        List<Video> ordered = new ArrayList<>();
+        HashSet<String> ids = new HashSet<>();
+        for (Video v : newNext) {
+            if (ids.add(v.videoId)) {
+                ordered.add(v);
+            }
+        }
+        List<Video> rest = new ArrayList<>();
+        for (int i = cur + 1; i < mSongList.size(); i++) {
+            if (!ids.contains(mSongList.get(i).videoId)) {
+                rest.add(mSongList.get(i));
+            }
+        }
+        mSongList.subList(cur + 1, mSongList.size()).clear();
+        mSongList.addAll(ordered);
+        mSongList.addAll(rest);
+    }
+
+    private void removeFromNext(Video video, boolean fromQueue) {
+        if (fromQueue) {
+            Playlist.instance().remove(video);
+        } else if (mSongList != null && video != null && video.videoId != null) {
+            mSongRemoved.add(video.videoId);
+            int idx = songIndex(video);
+            if (idx >= 0 && !sameVideo(video, mVideo)) {
+                mSongList.remove(idx);
+            }
+        }
+        Toast.makeText(requireContext(), R.string.song_removed, Toast.LENGTH_SHORT).show();
     }
 
     // ---- Doble toque para avanzar / retroceder ----
@@ -1176,7 +1264,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
                     }
                 }
             }
-            return new SongController.Sheet(result, cur, cur + 1, queueCount);
+            return new SongController.Sheet(result, cur, cur + 1, queueCount, cur >= 0 ? cur + 1 + queueCount : -1);
         }
 
         // El tema que suena va arriba y marcado; queueStart/queueCount quedan en 0 como antes
@@ -1209,7 +1297,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
                 }
             }
         }
-        return new SongController.Sheet(result, currentRow, currentRow + 1, 0);
+        return new SongController.Sheet(result, currentRow, currentRow + 1, 0, -1);
     }
 
     private static boolean containsVideo(List<Video> list, Video video) {
@@ -1276,7 +1364,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
         @Override
         public void onNext() {
-            mPlaybackPresenter.onNextClicked();
+            if (!onNextFromSongList()) {
+                mPlaybackPresenter.onNextClicked();
+            }
         }
 
         @Override
@@ -1287,6 +1377,21 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         @Override
         public void onVideoLongClicked(Video video) {
             mPlaybackPresenter.onSuggestionItemLongClicked(video);
+        }
+
+        @Override
+        public void onQueueReordered(List<Video> newOrder) {
+            reorderQueue(newOrder);
+        }
+
+        @Override
+        public void onNextReordered(List<Video> newNext) {
+            reorderNext(newNext);
+        }
+
+        @Override
+        public void onRemoveFromNext(Video video, boolean fromQueue) {
+            removeFromNext(video, fromQueue);
         }
 
         @Override

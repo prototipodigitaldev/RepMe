@@ -5,6 +5,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -266,6 +267,7 @@ final class MusicSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
                 .diskCacheStrategy(DiskCacheStrategy.ALL)
                 .into(h.thumb);
         h.itemView.setOnClickListener(v -> mListener.onSong(song));
+        h.more.setOnClickListener(v -> mListener.onLongClick(song));
         h.itemView.setOnLongClickListener(v -> {
             mListener.onLongClick(song);
             return true;
@@ -289,12 +291,14 @@ final class MusicSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         final ImageView thumb;
         final TextView title;
         final TextView subtitle;
+        final ImageButton more;
 
         SongHolder(View v) {
             super(v);
             thumb = v.findViewById(R.id.song_thumb);
             title = v.findViewById(R.id.song_title);
             subtitle = v.findViewById(R.id.song_subtitle);
+            more = v.findViewById(R.id.song_row_more);
             final float radius = v.getResources().getDisplayMetrics().density * 6;
             thumb.setOutlineProvider(new ViewOutlineProvider() {
                 @Override
