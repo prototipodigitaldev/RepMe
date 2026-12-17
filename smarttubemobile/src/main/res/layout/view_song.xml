@@ -18,12 +18,14 @@
         <FrameLayout
             android:id="@+id/song_header"
             android:layout_width="match_parent"
-            android:layout_height="56dp">
+            android:layout_height="@dimen/music_player_header">
 
             <ImageButton
                 android:id="@+id/song_back"
-                android:layout_width="56dp"
-                android:layout_height="56dp"
+                android:layout_width="@dimen/music_player_back"
+                android:layout_height="@dimen/music_player_back"
+                android:padding="@dimen/music_player_back_padding"
+                android:scaleType="fitCenter"
                 android:layout_gravity="start|center_vertical"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/song_back"
@@ -87,7 +89,7 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView
+                <com.liskovsoft.smartyoutubetv2.mobile.MarqueeTitleView
                     android:id="@+id/song_title"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -98,7 +100,7 @@
                     android:textSize="20sp"
                     android:textStyle="bold" />
 
-                <TextView
+                <com.liskovsoft.smartyoutubetv2.mobile.MarqueeTitleView
                     android:id="@+id/song_artist"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -131,7 +133,7 @@
             android:id="@+id/song_tab_bar"
             android:layout_width="match_parent"
             android:layout_height="52dp"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="@dimen/music_player_bottom_gap"
             android:background="#33000000"
             android:orientation="horizontal">
 
@@ -144,7 +146,7 @@
                 android:gravity="center"
                 android:text="@string/song_tab_next"
                 android:textColor="#B3FFFFFF"
-                android:textSize="14sp"
+                android:textSize="@dimen/music_player_next_text"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
@@ -193,6 +195,7 @@
         android:visibility="gone">
 
         <FrameLayout
+            android:id="@+id/song_sheet_header"
             android:layout_width="match_parent"
             android:layout_height="52dp">
 

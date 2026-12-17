@@ -24,14 +24,14 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <TextView
+        <com.liskovsoft.smartyoutubetv2.mobile.MarqueeTitleView
             android:id="@+id/song_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="#FFFFFF"
-            android:textSize="15sp" />
+            android:textSize="@dimen/music_song_title" />
 
         <TextView
             android:id="@+id/song_subtitle"

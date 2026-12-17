@@ -7,4 +7,26 @@
     <dimen name="spacing_large">24dp</dimen>
     <!-- Pisa el 30sp de TV (common): SubtitleManager lo usa y en un teléfono sería enorme -->
     <dimen name="subtitle_text_size">15sp</dimen>
+    <!-- Títulos de Música: un solo lugar para cambiarlos (luego irá un ajuste de tamaño) -->
+    <dimen name="music_section_title">23sp</dimen>
+    <dimen name="music_song_title">18sp</dimen>
+    <dimen name="music_card_title">16sp</dimen>
+    <dimen name="music_song_number">16sp</dimen>
+    <!-- Reproductor de Música a pantalla completa -->
+    <dimen name="music_player_mode_text">18sp</dimen>
+    <dimen name="music_player_header">68dp</dimen>
+    <dimen name="music_player_back">68dp</dimen>
+    <dimen name="music_player_back_padding">18dp</dimen>
+    <dimen name="music_player_side_button">56dp</dimen>
+    <dimen name="music_player_side_padding">14dp</dimen>
+    <dimen name="music_player_skip_height">64dp</dimen>
+    <dimen name="music_player_skip_padding">12dp</dimen>
+    <dimen name="music_player_play_circle">84dp</dimen>
+    <dimen name="music_player_play_padding">19dp</dimen>
+    <dimen name="music_player_time_text">15sp</dimen>
+    <dimen name="music_player_next_text">20sp</dimen>
+    <!-- Separación entre la fila de botones y la pestaña «Siguientes» (la portada cede ese espacio) -->
+    <dimen name="music_player_bottom_gap">48dp</dimen>
+    <!-- Alto de la hoja «Siguientes» como fracción del alto de pantalla -->
+    <item name="music_queue_height_fraction" type="dimen" format="float">0.85</item>
 </resources>

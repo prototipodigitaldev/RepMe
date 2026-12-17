@@ -57,10 +57,23 @@ public class MiniPlayerView extends FrameLayout {
     private static int sColorMini;
     /** Barras con ventana visible (normalmente una). */
     private static final List<MiniPlayerView> sActive = new ArrayList<>();
+    // El reproductor grande está abierto encima: el título no debe animar por debajo
+    private static boolean sCovered;
+
+    /** Lo llama PlaybackFragment al terminar de abrirse (true) y al empezar a bajar o cerrarse (false); no por cuadro. */
+    static void setCovered(boolean covered) {
+        if (covered == sCovered) {
+            return;
+        }
+        sCovered = covered;
+        for (MiniPlayerView view : sActive) {
+            view.mTitle.setSuspended(covered);
+        }
+    }
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final ImageView mArt;
-    private final TextView mTitle;
+    private final MarqueeTitleView mTitle;
     private final TextView mArtist;
     private final ImageButton mToggle;
     private final ProgressBar mProgress;
@@ -421,6 +434,7 @@ public class MiniPlayerView extends FrameLayout {
             if (!sActive.contains(this)) {
                 sActive.add(this);
             }
+            mTitle.setSuspended(sCovered);
             sync();
         } else {
             sActive.remove(this);

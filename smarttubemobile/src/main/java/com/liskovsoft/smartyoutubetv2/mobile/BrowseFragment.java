@@ -2224,7 +2224,9 @@ public class BrowseFragment extends Fragment implements BrowseView {
 
             holder.thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
             holder.title.setText(video.getTitle());
-            holder.subtitle.setText(video.getSecondTitle());
+            // Canciones/videos: solo el artista; listas, álbumes y canales conservan su subtítulo
+            boolean song = video.hasVideo() && !video.isMix() && !video.isChannel();
+            holder.subtitle.setText(song ? SongRow.songSubtitle(video) : video.getSecondTitle());
 
             Glide.with(holder.thumb)
                     .load(video.getCardImageUrl())

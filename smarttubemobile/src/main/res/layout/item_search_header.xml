@@ -8,5 +8,5 @@
     android:paddingEnd="16dp"
     android:paddingBottom="6dp"
     android:textColor="#FFFFFF"
-    android:textSize="18sp"
+    android:textSize="@dimen/music_section_title"
     android:textStyle="bold" />

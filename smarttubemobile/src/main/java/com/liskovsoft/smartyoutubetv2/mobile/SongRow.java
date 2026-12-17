@@ -44,8 +44,8 @@ final class SongRow {
         h.density = dm.density;
         h.scaledDensity = dm.scaledDensity;
 
-        h.number.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        h.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        h.number.setTextSize(TypedValue.COMPLEX_UNIT_PX, h.itemView.getResources().getDimension(R.dimen.music_song_number));
+        h.title.setTextSize(TypedValue.COMPLEX_UNIT_PX, h.itemView.getResources().getDimension(R.dimen.music_song_title));
         h.subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         h.duration.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
 
@@ -133,39 +133,54 @@ final class SongRow {
         });
     }
 
-    // Artista y, si el texto secundario trae las vistas, " · N reproducciones" tal como las da YouTube (ya traducidas)
+    // Solo el artista; sin reproducciones ni fecha. Si no hay autor, queda lo que sobre del texto secundario
     private static void bindSubtitle(TextView view, Video video) {
+        view.setText(songSubtitle(video));
+    }
+
+    /** Línea bajo una canción: el artista (sin « - Topic»); sin autor, el texto secundario sin vistas ni fecha. */
+    static String songSubtitle(Video video) {
         String artist = video.getAuthor();
         if (artist != null) {
             artist = artist.replace(" - Topic", ""); // canales automáticos de música: «Artista - Topic»
-        }
-
-        String views = null;
-        CharSequence second = video.getSecondTitle();
-        if (second != null) {
-            String text = second.toString();
-            int from = 0;
-            while (from <= text.length()) {
-                int end = text.indexOf(Video.TERTIARY_TEXT_DELIM, from);
-                if (end < 0) {
-                    end = text.length();
-                }
-                String part = text.substring(from, end).trim();
-                if (isViews(part)) {
-                    views = part;
-                    break;
-                }
-                from = end + 1;
+            if (!artist.isEmpty() && !"null".equals(artist)) {
+                return artist;
             }
         }
-
-        String line;
-        if (artist == null || artist.isEmpty() || "null".equals(artist)) {
-            line = views;
-        } else {
-            line = views != null ? artist + " · " + views : artist;
+        CharSequence second = video.getSecondTitle();
+        if (second == null) {
+            return null;
         }
-        view.setText(line);
+        // YouTube separa con «•» (o «·»)
+        String[] parts = second.toString().replace('·', '•').split(Video.TERTIARY_TEXT_DELIM);
+        StringBuilder sb = null;
+        for (String raw : parts) {
+            String part = raw.trim();
+            if (part.isEmpty() || isViews(part) || isDate(part)) {
+                continue;
+            }
+            if (sb == null) {
+                sb = new StringBuilder(part);
+            } else {
+                sb.append(" · ").append(part);
+            }
+        }
+        return sb != null ? sb.toString() : null;
+    }
+
+    // «hace 3 años», «3 years ago», «Streamed 2 days ago»: lleva un número y una unidad de tiempo (sin regex: corre en cada fila)
+    private static boolean isDate(String part) {
+        boolean digit = false;
+        for (int i = 0; i < part.length() && !digit; i++) {
+            digit = Character.isDigit(part.charAt(i));
+        }
+        if (!digit) {
+            return false;
+        }
+        String p = part.toLowerCase();
+        return p.contains(" ago") || p.startsWith("hace") || p.contains("año") || p.contains("mes") || p.contains("semana")
+                || p.contains("día") || p.contains("hora") || p.contains("year") || p.contains("month") || p.contains("week")
+                || p.contains("day") || p.contains("hour") || p.contains("minut");
     }
 
     // Empieza en dígito y nombra «vistas» en los idiomas habituales (sin regex: corre en cada fila)

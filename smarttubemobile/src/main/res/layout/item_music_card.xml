@@ -21,7 +21,7 @@
         android:ellipsize="end"
         android:maxLines="2"
         android:textColor="#F1F1F1"
-        android:textSize="13sp"
+        android:textSize="@dimen/music_card_title"
         android:textStyle="bold"/>
 
     <TextView

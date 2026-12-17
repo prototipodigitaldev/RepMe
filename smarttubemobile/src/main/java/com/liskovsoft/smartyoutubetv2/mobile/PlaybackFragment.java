@@ -384,6 +384,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     public void onDestroy() {
         super.onDestroy();
         mDestroyed = true;
+        MiniPlayerView.setCovered(false);
         if (mVelocity != null) {
             mVelocity.recycle();
             mVelocity = null;
@@ -1302,10 +1303,13 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             result.add(mVideo);
             currentRow = 0;
         }
+        // Las filas de la cola del usuario van pegadas tras la actual y se cuentan: así la hoja les da ≡ y deslizar
+        int queueCount = 0;
         if (queue != null) {
             for (Video q : queue) {
                 if (!containsVideo(result, q)) {
                     result.add(q);
+                    queueCount++;
                 }
             }
         }
@@ -1326,7 +1330,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
                 }
             }
         }
-        return new SongController.Sheet(result, currentRow, currentRow + 1, 0, -1);
+        return new SongController.Sheet(result, currentRow, currentRow + 1, queueCount, -1);
     }
 
     private static boolean containsVideo(List<Video> list, Video video) {
@@ -1621,6 +1625,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         if (mLeaving) {
             return;
         }
+        MiniPlayerView.setCovered(false); // la barrita vuelve a verse: su título reanuda desde 0
         if (mMusicSession && mPlayer != null && prepareMorph()) {
             // Una sola animación hasta la barrita: baja transformándose en ella (o, en modo Video, se funde)
             mLeaving = true;
@@ -1831,13 +1836,17 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
                     animateY(0f, 280, new DecelerateInterpolator(), () -> {
                         clearClip();
                         mLeaving = false;
+                        MiniPlayerView.setCovered(true); // ya tapa la barrita: su título se detiene
                     });
                 } else if (h > 0 && getContext() != null) {
                     applyClip();
                     mContent.setTranslationY(h);
                     mContent.animate().translationY(0f).setDuration(260)
                             .setInterpolator(AnimationUtils.loadInterpolator(requireContext(), android.R.interpolator.decelerate_cubic))
-                            .withEndAction(PlaybackFragment.this::clearClip);
+                            .withEndAction(() -> {
+                                clearClip();
+                                MiniPlayerView.setCovered(true);
+                            });
                 }
                 return true;
             }
@@ -1850,6 +1859,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
      */
     private void animateOut(Runnable end) {
         mLeaving = true;
+        MiniPlayerView.setCovered(false);
         applyClip();
         mContent.animate().translationY(mContent.getHeight()).setDuration(150)
                 .setInterpolator(AnimationUtils.loadInterpolator(requireContext(), android.R.interpolator.accelerate_cubic))

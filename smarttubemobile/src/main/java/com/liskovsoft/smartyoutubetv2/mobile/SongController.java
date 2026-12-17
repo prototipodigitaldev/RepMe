@@ -888,6 +888,8 @@ final class SongController {
         }
 
         mSheetOpen = false;
+        mSheet.animate().cancel();
+        mSheet.setTranslationY(0f);
         mSheet.setVisibility(View.GONE);
         mSheetAdapter.set(null); // suelta las imágenes pedidas
         paintTabs();
@@ -961,6 +963,10 @@ final class SongController {
         mRoot.findViewById(R.id.song_back).setOnClickListener(v -> mHost.onBack());
         mModeMusic = mRoot.findViewById(R.id.mode_music);
         mModeVideo = mRoot.findViewById(R.id.mode_video);
+        // El selector se comparte con el reproductor de video (13sp): aquí, en Música, va más grande
+        float modeText = mActivity.getResources().getDimension(R.dimen.music_player_mode_text);
+        mModeMusic.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, modeText);
+        mModeVideo.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, modeText);
         mModeMusic.setOnClickListener(v -> mHost.onModeSelected(true));
         mModeVideo.setOnClickListener(v -> mHost.onModeSelected(false));
         mLike.setOnClickListener(v -> mHost.onThumb(R.id.action_thumbs_up));
@@ -972,13 +978,129 @@ final class SongController {
         mTabNext.setOnClickListener(v -> openSheet());
         mRoot.findViewById(R.id.song_sheet_close).setOnClickListener(v -> closeSheet());
 
-        // Alto de la hoja: 60% de la pantalla
-        mSheet.getLayoutParams().height = (int) (mActivity.getResources().getDisplayMetrics().heightPixels * 0.6f);
+        // Alto de la hoja: fracción de la pantalla (recurso music_queue_height_fraction)
+        android.util.TypedValue fraction = new android.util.TypedValue();
+        mActivity.getResources().getValue(R.dimen.music_queue_height_fraction, fraction, true);
+        mSheet.getLayoutParams().height = (int) (mActivity.getResources().getDisplayMetrics().heightPixels * fraction.getFloat());
+
+        // Cerrar deslizando: desde la cabecera, o desde la lista si está arriba del todo
+        SheetDrag drag = new SheetDrag();
+        mRoot.findViewById(R.id.song_sheet_header).setOnTouchListener(drag);
 
         mSheetList.setLayoutManager(new LinearLayoutManager(mActivity));
         mSheetList.setAdapter(mSheetAdapter);
         mTouchHelper = new ItemTouchHelper(mSheetAdapter.mTouchCallback);
         mTouchHelper.attachToRecyclerView(mSheetList);
+        // Después del helper: el reordenar con ≡ y el deslizar horizontal tienen prioridad
+        mSheetList.addOnItemTouchListener(drag);
+    }
+
+    /** Arrastre vertical de la hoja para cerrarla; solo trabaja mientras dura el gesto. */
+    private final class SheetDrag implements View.OnTouchListener, RecyclerView.OnItemTouchListener {
+        private final int mSlop = android.view.ViewConfiguration.get(mActivity).getScaledTouchSlop();
+        private float mDownY;
+        private boolean mDragging;
+        private android.view.VelocityTracker mVelocity;
+
+        @Override
+        public boolean onTouch(View v, MotionEvent e) {
+            return handle(e, true);
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(RecyclerView rv, MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                begin(e);
+                return false;
+            }
+            if (e.getActionMasked() == MotionEvent.ACTION_MOVE && !mDragging && mVelocity != null) {
+                mVelocity.addMovement(e);
+                float dy = e.getRawY() - mDownY;
+                if (dy > mSlop && !rv.canScrollVertically(-1)) {
+                    mDragging = true;
+                    mDownY = e.getRawY(); // sin salto al empezar
+                    return true;
+                }
+            } else if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                recycle();
+            }
+            return false;
+        }
+
+        @Override
+        public void onTouchEvent(RecyclerView rv, MotionEvent e) {
+            handle(e, false);
+        }
+
+        @Override
+        public void onRequestDisallowInterceptTouchEvent(boolean disallow) {
+        }
+
+        private void begin(MotionEvent e) {
+            recycle();
+            mVelocity = android.view.VelocityTracker.obtain();
+            mVelocity.addMovement(e);
+            mDownY = e.getRawY();
+            mDragging = false;
+        }
+
+        private boolean handle(MotionEvent e, boolean fromHeader) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if (!fromHeader) {
+                        return true;
+                    }
+                    begin(e);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (mVelocity == null) {
+                        return true;
+                    }
+                    mVelocity.addMovement(e);
+                    float dy = e.getRawY() - mDownY;
+                    if (!mDragging && Math.abs(dy) > mSlop) {
+                        mDragging = true;
+                        mDownY = e.getRawY() - mSheet.getTranslationY();
+                        dy = e.getRawY() - mDownY;
+                    }
+                    if (mDragging) {
+                        mSheet.setTranslationY(Math.max(0f, dy)); // hacia arriba no pasa de su sitio
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    float vy = 0f;
+                    if (mVelocity != null) {
+                        mVelocity.addMovement(e);
+                        mVelocity.computeCurrentVelocity(1000);
+                        vy = mVelocity.getYVelocity();
+                    }
+                    boolean was = mDragging;
+                    recycle();
+                    if (!was) {
+                        return true;
+                    }
+                    boolean close = e.getActionMasked() == MotionEvent.ACTION_UP
+                            && (mSheet.getTranslationY() > mSheet.getHeight() * 0.25f || vy > 1500f);
+                    if (close) {
+                        mSheet.setTranslationY(0f); // limpio para la próxima apertura
+                        closeSheet();
+                    } else {
+                        mSheet.animate().translationY(0f).setDuration(160).start();
+                    }
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
+        private void recycle() {
+            mDragging = false;
+            if (mVelocity != null) {
+                mVelocity.recycle();
+                mVelocity = null;
+            }
+        }
     }
 
     private final class SheetAdapter extends RecyclerView.Adapter<SongRow.Holder> {
@@ -1118,9 +1240,6 @@ final class SongController {
                     }
                 }
                 notifyItemRemoved(pos);
-                if (!fromQueue && pos < mItems.size()) {
-                    notifyItemRangeChanged(pos, mItems.size() - pos); // renumera
-                }
                 mHost.onRemoveFromNext(video, fromQueue);
                 if (mItems.isEmpty()) {
                     mSheetEmpty.setVisibility(View.VISIBLE);
@@ -1150,10 +1269,7 @@ final class SongController {
 
         @Override
         public void onBindViewHolder(@NonNull SongRow.Holder holder, int position) {
-            boolean queued = mQueueCount > 0 && position >= mQueueStart && position < mQueueStart + mQueueCount;
-            // Número real en la lista: las filas de la cola no cuentan; ellas llevan «+»
-            String label = queued ? "+" : String.valueOf(position + 1 - (mQueueCount > 0 && position >= mQueueStart + mQueueCount ? mQueueCount : 0));
-            SongRow.bind(holder, mItems.get(position), label, position == mCurrent, mRowListener);
+            SongRow.bind(holder, mItems.get(position), labelAt(position), position == mCurrent, mRowListener);
             if (block(position) != 0) {
                 // Agarradera: el arrastre empieza al tocarla (el toque largo de la fila abre el menú)
                 holder.handle.setVisibility(View.VISIBLE);
@@ -1164,6 +1280,14 @@ final class SongController {
                     return false;
                 });
             }
+        }
+
+        /**
+         * Lo que va en la columna del número: solo las filas de la cola llevan «+»; las demás, nada (la actual pone ▶ en
+         * SongRow.bind). La columna conserva su ancho para que los títulos queden alineados.
+         */
+        private String labelAt(int position) {
+            return mQueueCount > 0 && position >= mQueueStart && position < mQueueStart + mQueueCount ? "+" : "";
         }
 
         @Override

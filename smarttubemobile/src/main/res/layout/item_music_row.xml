@@ -7,7 +7,7 @@
     android:paddingTop="12dp"
     android:paddingBottom="8dp">
 
-    <TextView
+    <com.liskovsoft.smartyoutubetv2.mobile.MarqueeTitleView
         android:id="@+id/music_row_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -17,7 +17,7 @@
         android:paddingEnd="16dp"
         android:paddingBottom="10dp"
         android:textColor="#FFFFFF"
-        android:textSize="18sp"
+        android:textSize="@dimen/music_section_title"
         android:textStyle="bold"/>
 
     <androidx.recyclerview.widget.RecyclerView
