@@ -97,6 +97,8 @@ public class BrowseFragment extends Fragment implements BrowseView {
         return mSelectedSectionId == MediaGroup.TYPE_MUSIC;
     }
     private int mSelectedSectionId = -1;
+    // Mini reproductor: en Música ofrece la última canción guardada
+    private MiniPlayerView mMiniPlayer;
     // Última sección avisada al presenter con onSectionFocused. En el arranque el presenter llama a
     // selectSection() dos veces seguidas con la misma sección (refreshSections() y onViewInitialized()),
     // y cada aviso dispara una carga completa: sin este control la sección se cargaba dos veces.
@@ -207,6 +209,8 @@ public class BrowseFragment extends Fragment implements BrowseView {
 
         mDrawer = root.findViewById(R.id.drawer);
         mBottomBar = root.findViewById(R.id.bottom_bar);
+        mMiniPlayer = root.findViewById(R.id.mini_player);
+        mMiniPlayer.setMusicSection(isMusic());
         sBottomBarRef = new java.lang.ref.WeakReference<>(mBottomBar);
         mDrawerList = root.findViewById(R.id.drawer_list);
         mVideoList = root.findViewById(R.id.video_list);
@@ -1363,6 +1367,9 @@ public class BrowseFragment extends Fragment implements BrowseView {
     private void markSelectedSection(int sectionId) {
         boolean enteringMusic = sectionId == MediaGroup.TYPE_MUSIC && mSelectedSectionId != MediaGroup.TYPE_MUSIC;
         mSelectedSectionId = sectionId;
+        if (mMiniPlayer != null) {
+            mMiniPlayer.setMusicSection(sectionId == MediaGroup.TYPE_MUSIC);
+        }
         if (mYouSelected) {
             showYouScreen(false); // otra pestaña: se oculta la pantalla vacía de «Tú»
             if (mAccountButton != null && mAccount == null) {

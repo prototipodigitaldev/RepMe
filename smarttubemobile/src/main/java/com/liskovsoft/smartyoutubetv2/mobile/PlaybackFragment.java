@@ -2193,6 +2193,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         if (mAudioOnly && !sameVideo && !mMusicSession) {
             setAudioOnly(false);
         }
+        // Última canción de Música: al volver a la sección (aunque la app se haya cerrado) el mini reproductor la ofrece
+        if (!sameVideo && mMusicSession && item != null && item.videoId != null && !item.isLive && getContext() != null) {
+            MobileSettings.setLastMusicSong(getContext(), item.toString());
+        }
         mAdapter.setVideo(item);
         mShorts.onVideo(item);
         if (mMusicSession && mMusicAudioOnly && !mAudioOnly) {

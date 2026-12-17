@@ -343,6 +343,7 @@
 
         <!-- Mini reproductor de Música: encima de la barra inferior (oculto si no hay música) -->
         <com.liskovsoft.smartyoutubetv2.mobile.MiniPlayerView
+            android:id="@+id/mini_player"
             android:layout_width="match_parent"
             android:layout_height="96dp" />
 

@@ -18,6 +18,10 @@ final class MobileSettings {
     private static final String PREFS = "mobile_settings";
     private static final String KEY_THEME = "theme_mode";
     private static final String KEY_AUTOPLAY = "autoplay_video";
+    private static final String KEY_LAST_MUSIC = "last_music_song";
+    // Última canción de Música (Video.toString); caché para no leer el disco cada vez que se muestra la barra
+    private static String sLastMusic;
+    private static boolean sLastMusicLoaded;
     // Caché: se consulta en cada fin de video
     private static int sAutoplay = -1;
 
@@ -54,6 +58,22 @@ final class MobileSettings {
     static void setAutoplayEnabled(Context context, boolean enabled) {
         sAutoplay = enabled ? 1 : 0;
         context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTOPLAY, enabled).apply();
+    }
+
+    /** Última canción escuchada en Música (Video.toString) o null. */
+    static String getLastMusicSong(Context context) {
+        if (!sLastMusicLoaded) {
+            sLastMusic = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LAST_MUSIC, null);
+            sLastMusicLoaded = true;
+        }
+        return sLastMusic;
+    }
+
+    /** null borra la canción guardada. Una escritura por canción, asíncrona (apply). */
+    static void setLastMusicSong(Context context, String spec) {
+        sLastMusic = spec;
+        sLastMusicLoaded = true;
+        context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LAST_MUSIC, spec).apply();
     }
 
     /** Para componentes AppCompat (diálogos); las Activity de la app no lo son y usan {@link #wrap}. */

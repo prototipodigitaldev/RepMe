@@ -28,6 +28,9 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.bumptech.glide.Glide;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager;
 
@@ -38,7 +41,10 @@ import java.util.List;
  * Mini reproductor de la sesión de Música: va justo encima de la barra inferior de cada pantalla. Se refleja de la
  * MediaSession de PlaybackFragment (por MediaControllerCompat, sin tocar el player) y solo trabaja mientras su
  * ventana es visible: al parar la pantalla se desconecta y se detiene el reloj del progreso.<br/>
- * PlaybackFragment publica el token con {@link #publish}: null = no hay música (la barra se oculta).
+ * PlaybackFragment publica el token con {@link #publish}: null = no hay música (la barra se oculta).<br/>
+ * Modo «canción guardada»: sin sesión viva y solo si BrowseFragment avisa que está en la sección Música
+ * ({@link #setMusicSection}), muestra la última canción de Música (MobileSettings) en pausa; al tocarla se abre desde el
+ * inicio como si se tocara en la lista. Sin reloj ni sondeos: no hay MediaController.
  */
 public class MiniPlayerView extends FrameLayout {
     /** Marca propia en los metadatos de la sesión: el video es en vivo (sin duración) */
@@ -63,6 +69,11 @@ public class MiniPlayerView extends FrameLayout {
     private MediaSessionCompat.Token mControllerToken;
     private String mArtUrl;
     private boolean mPlaying;
+    // BrowseFragment está en la sección Música (las barras de otras pantallas nunca lo activan)
+    private boolean mMusicSection;
+    // Canción guardada que se muestra ahora (null = modo normal u oculta)
+    private Video mSaved;
+    private String mSavedSpec;
     // Teclado abierto (buscador): la barra se esconde para no quitar espacio a los resultados
     private boolean mImeOpen;
     private final int mOpenSlop;
@@ -126,8 +137,12 @@ public class MiniPlayerView extends FrameLayout {
         mOpenSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         // Tocar la barra: vuelve la instancia viva del reproductor, sin pasar por setVideo (no recarga nada)
         setOnClickListener(v -> openPlayer());
-        mClose.setOnClickListener(v -> PlaybackFragment.closeMusic(getContext()));
+        mClose.setOnClickListener(v -> dismiss());
         mToggle.setOnClickListener(v -> {
+            if (mSaved != null) {
+                openSaved();
+                return;
+            }
             if (mController == null) {
                 return;
             }
@@ -143,12 +158,54 @@ public class MiniPlayerView extends FrameLayout {
      * Trae el reproductor al frente (muestra la capa de MainActivity) y sube desde abajo.
      */
     private void openPlayer() {
+        if (mSaved != null) {
+            openSaved();
+            return;
+        }
         Context context = getContext();
         // El reproductor es una capa de MainActivity: ViewManager la abre con el extra (y recuerda de dónde se vino)
         ViewManager.instance(context).startView(PlaybackView.class);
         Activity activity = findActivity(context);
         if (activity != null) {
             activity.overridePendingTransition(R.anim.hold, R.anim.hold); // la subida la hace el reproductor sobre su vista
+        }
+    }
+
+    /**
+     * Abre la canción guardada por el mismo camino que un toque en la lista de Música (sesión nueva + presenter), siempre
+     * desde el inicio: se borran la posición del objeto y la guardada de ese video. La sesión real que arranca toma el
+     * control y la barra vuelve al modo normal.
+     */
+    private void openSaved() {
+        Video video = mSaved;
+        Context context = getContext();
+        if (video == null || video.videoId == null) {
+            return;
+        }
+        video.markNotViewed();
+        VideoStateService.instance(context).removeByVideoId(video.videoId);
+        PlaybackFragment.sOpenedFromMusic = true;
+        PlaybackFragment.sOriginFresh = true;
+        PlaybackFragment.applyMusicMix(video);
+        BrowsePresenter.instance(context).onVideoItemClicked(video);
+    }
+
+    /** X o deslizar: cierra la música y olvida la canción guardada (no reaparece hasta escuchar otra). */
+    private void dismiss() {
+        MobileSettings.setLastMusicSong(getContext(), null);
+        if (sToken != null) {
+            PlaybackFragment.closeMusic(getContext());
+        } else {
+            mSaved = null;
+            sync();
+        }
+    }
+
+    /** BrowseFragment avisa si la sección seleccionada es Música: solo ahí se ofrece la canción guardada. */
+    void setMusicSection(boolean on) {
+        if (on != mMusicSection) {
+            mMusicSection = on;
+            sync();
         }
     }
 
@@ -233,7 +290,7 @@ public class MiniPlayerView extends FrameLayout {
         if (up && (far || fast)) {
             float target = tx < 0 ? -getWidth() : getWidth();
             animate().translationX(target).setDuration(150).withEndAction(() -> {
-                PlaybackFragment.closeMusic(getContext());
+                dismiss();
                 setTranslationX(0f); // la barra queda oculta; lista para la próxima música
             }).start();
         } else {
@@ -348,7 +405,7 @@ public class MiniPlayerView extends FrameLayout {
             boolean open = insets.isVisible(WindowInsetsCompat.Type.ime());
             if (open != mImeOpen) {
                 mImeOpen = open;
-                if (mController != null) {
+                if (mController != null || mSaved != null) {
                     setVisibility(open ? GONE : VISIBLE);
                 }
             }
@@ -386,9 +443,15 @@ public class MiniPlayerView extends FrameLayout {
         applyColors();
         if (sToken == null) {
             disconnect();
-            setVisibility(GONE);
+            mSaved = mMusicSection ? savedSong() : null;
+            if (mSaved == null) {
+                setVisibility(GONE);
+                return;
+            }
+            showSaved(mSaved);
             return;
         }
+        mSaved = null;
         if (mController == null || !sToken.equals(mControllerToken)) {
             disconnect();
             try {
@@ -403,6 +466,40 @@ public class MiniPlayerView extends FrameLayout {
         setVisibility(mImeOpen ? GONE : VISIBLE);
         applyMetadata(mController.getMetadata());
         applyState(mController.getPlaybackState());
+    }
+
+    @Nullable
+    private Video savedSong() {
+        String spec = MobileSettings.getLastMusicSong(getContext());
+        if (spec == null) {
+            return null;
+        }
+        // Se conserva el objeto mientras la canción sea la misma (sync puede llegar varias veces)
+        if (mSaved != null && spec.equals(mSavedSpec)) {
+            return mSaved;
+        }
+        try {
+            Video video = Video.fromString(spec);
+            mSavedSpec = spec;
+            return video != null && video.videoId != null ? video : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private void showSaved(Video video) {
+        mTitle.setText(video.getTitleFull());
+        String author = video.getAuthor();
+        mArtist.setText(author != null ? author.replace(" - Topic", "") : null);
+        String url = video.getCardImageUrl();
+        if (url != null && !url.equals(mArtUrl)) {
+            mArtUrl = url;
+            Glide.with(getContext().getApplicationContext()).load(url).centerCrop().into(mArt);
+        }
+        mToggle.setImageResource(R.drawable.ic_mini_play);
+        mToggle.setContentDescription(getContext().getString(R.string.playback_play));
+        mProgress.setProgress(0);
+        setVisibility(mImeOpen ? GONE : VISIBLE);
     }
 
     private void disconnect() {
