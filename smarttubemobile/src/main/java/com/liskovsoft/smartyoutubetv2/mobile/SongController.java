@@ -260,6 +260,13 @@ final class SongController {
         closeSheet();
     }
 
+    /** Abre la hoja Siguientes si la pantalla Canción está visible (viene de «Ir a Siguientes»). */
+    void openQueue() {
+        if (isShown() && !mSheetOpen) {
+            openSheet();
+        }
+    }
+
     /** Atrás con la hoja abierta solo la cierra. */
     boolean handleBack() {
         if (isShown() && mSheetOpen) {

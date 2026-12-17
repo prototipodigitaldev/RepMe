@@ -498,6 +498,15 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             updateChatSheet();
             updateAudioOnlyUi();
             slideIn(true);
+            if (sOpenQueueOnShow) {
+                sOpenQueueOnShow = false;
+                // Tras la subida desde la barrita (280 ms): abierta antes, el morph la desvanecería
+                mContent.postDelayed(() -> {
+                    if (mSong != null && !mHidden) {
+                        mSong.openQueue();
+                    }
+                }, 330);
+            }
             if (isResumed()) {
                 layerResumed();
             }
@@ -649,6 +658,26 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
     static boolean sOpenedFromMusic;
     static boolean sOriginFresh;
+    // «Ir a Siguientes»: al mostrarse el reproductor desde la barrita, abre la hoja Siguientes
+    private static boolean sOpenQueueOnShow;
+
+    /** ¿Hay una sesión de Música sonando (o en pausa) que se pueda abrir? */
+    static boolean isMusicActive() {
+        PlaybackFragment f = sInstance;
+        return f != null && f.isAdded() && f.mMusicSession && f.mPlayer != null;
+    }
+
+    /** Trae el reproductor de Música al frente con la hoja Siguientes abierta (como tocar la barrita y luego «Siguientes»). */
+    static void openMusicQueue(Context context) {
+        if (!isMusicActive()) {
+            return;
+        }
+        sOpenQueueOnShow = true;
+        ViewManager.instance(context).startView(PlaybackView.class);
+        if (context instanceof android.app.Activity) {
+            ((android.app.Activity) context).overridePendingTransition(R.anim.hold, R.anim.hold); // la subida la hace el reproductor
+        }
+    }
     /** Lista completa que ChannelUploadsFragment deja al abrir un tema desde Música; setVideo la toma y la pone en null. */
     static List<Video> sPendingSongList;
     static String sPendingSongListId;
@@ -1376,7 +1405,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
         @Override
         public void onVideoLongClicked(Video video) {
-            mPlaybackPresenter.onSuggestionItemLongClicked(video);
+            // Hoja de Siguientes (solo existe en sesión de Música): la hoja de opciones de canción
+            SongMenuSheet.Options options = new SongMenuSheet.Options();
+            options.inPlayerQueue = true;
+            SongMenuSheet.show(requireActivity(), video, options);
         }
 
         @Override

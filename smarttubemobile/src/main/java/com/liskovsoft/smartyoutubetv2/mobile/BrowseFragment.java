@@ -8,6 +8,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.widget.Toast;
+import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.Gravity;
@@ -92,6 +94,10 @@ public class BrowseFragment extends Fragment implements BrowseView {
     private static final Object PAYLOAD_MORE_CARDS = new Object();
     private MusicRow mUserListsAll; // todas las listas cargadas; mUserListsRow es la vista filtrada
     private int mUserListsToken; // descarta respuestas de cargas viejas o de otra sección
+    private java.util.Set<String> mKeysBeforeCreate; // claves de «Tus listas» antes de crear una nueva
+    // Claves de las listas del usuario (última carga de «Tus listas»); las consulta ChannelUploadsFragment
+    private static volatile java.util.Map<String, Video> sOwnLists = java.util.Collections.emptyMap();
+    private static java.lang.ref.WeakReference<BrowseFragment> sInstance;
 
     private boolean isMusic() {
         return mSelectedSectionId == MediaGroup.TYPE_MUSIC;
@@ -191,6 +197,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(null); // igual que TV
+        sInstance = new java.lang.ref.WeakReference<>(this);
 
         Log.d(TAG, "onCreate context=" + (getContext() != null));
 
@@ -1228,29 +1235,110 @@ public class BrowseFragment extends Fragment implements BrowseView {
 
     /** Pide las listas del usuario (misma llamada que la sección Listas). Sin sesión o vacío: no hay fila. */
     private void loadUserLists() {
+        loadUserLists(false);
+    }
+
+    /**
+     * refresh = true (tras crear, renombrar o borrar): se conserva la fila actual hasta que llegue la nueva.
+     * La fila existe siempre en Música (aunque no haya listas o no haya sesión) porque lleva la tarjeta «+ Nueva lista».
+     */
+    private void loadUserLists(boolean refresh) {
         final int token = ++mUserListsToken;
-        mUserListsRow = null;
+        if (!refresh || mUserListsAll == null) {
+            mUserListsAll = new MusicRow(Integer.MIN_VALUE, getString(R.string.mobile_music_your_lists));
+            applyUserListsFilter();
+        }
+        // Claves de antes de crear una lista: la que aparezca de más es la nueva
+        final java.util.Set<String> keysBefore = mKeysBeforeCreate;
+        mKeysBeforeCreate = null;
         View anchor = mVideoList;
         if (anchor == null) {
             return;
         }
         // El servicio solo exige un Video no nulo; la llamada es la de la sección Listas
         MediaServiceManager.instance().loadPlaylists(new Video(), group -> anchor.post(() -> {
-            if (token != mUserListsToken || !isMusic() || group == null) {
+            if (token != mUserListsToken || !isMusic() || group == null || !isAdded()) {
                 return;
             }
             VideoGroup vg = VideoGroup.from(group);
             MusicRow row = new MusicRow(Integer.MIN_VALUE, getString(R.string.mobile_music_your_lists));
+            MusicLists marks = MusicLists.get(requireContext());
+            java.util.Map<String, Video> own = new java.util.HashMap<>();
             for (int i = 0; i < vg.getSize(); i++) {
                 Video v = vg.get(i);
                 if (v != null && !v.isContinuation()) {
                     row.videos.add(v);
+                    String key = listKey(v);
+                    if (key != null) {
+                        own.put(key, v);
+                        // Con «solo las guardadas» activo, una lista recién creada se marca sola para que se vea
+                        if (keysBefore != null && !keysBefore.contains(key) && marks.isChosen()) {
+                            marks.add(key);
+                        }
+                    }
                 }
             }
-            mUserListsAll = row.videos.isEmpty() ? null : row;
+            sOwnLists = own;
+            mUserListsAll = row;
             applyUserListsFilter();
             notifyVideos();
         }));
+    }
+
+    /** ¿Esta lista es del usuario (salió en «Tus listas»)? Solo esas se pueden editar. */
+    static boolean isOwnList(String playlistId) {
+        return playlistId != null && sOwnLists.containsKey(playlistId);
+    }
+
+    /** La lista propia con esa clave tal como salió en «Tus listas» (carátula y cuenta), o null. */
+    static Video ownList(String playlistId) {
+        return playlistId == null ? null : sOwnLists.get(playlistId);
+    }
+
+    /** Vuelve a pedir «Tus listas» (se creó, renombró o borró una desde otra pantalla). Sin Música abierta no hace nada. */
+    static void refreshOwnLists() {
+        BrowseFragment f = sInstance != null ? sInstance.get() : null;
+        if (f != null && f.isAdded() && f.isMusic()) {
+            f.refreshAfterCreate();
+        }
+    }
+
+    /** Se borró una lista desde su pantalla: se le quita la marca de Música y se vuelve a pedir «Tus listas». */
+    static void onListDeleted(String key) {
+        BrowseFragment f = sInstance != null ? sInstance.get() : null;
+        if (f != null && f.isAdded()) {
+            MusicLists marks = MusicLists.get(f.requireContext());
+            if (marks.isChosen()) {
+                marks.remove(key, java.util.Collections.emptyList());
+            }
+            if (f.isMusic()) {
+                f.loadUserLists(true);
+            }
+        }
+    }
+
+    /** La fila se vuelve a pedir; la lista que aparezca de más se marca como Música si hay elección guardada. */
+    private void refreshAfterCreate() {
+        final java.util.Set<String> before = new java.util.HashSet<>();
+        if (mUserListsAll != null) {
+            for (Video v : mUserListsAll.videos) {
+                String key = listKey(v);
+                if (key != null) {
+                    before.add(key);
+                }
+            }
+        }
+        mKeysBeforeCreate = before;
+        loadUserLists(true);
+    }
+
+    /** Tarjeta «+ Nueva lista»: pide el nombre, crea la lista y refresca la fila. */
+    private void onNewList() {
+        MusicListActions.create(requireContext(), () -> {
+            if (isAdded()) {
+                refreshAfterCreate();
+            }
+        });
     }
 
     /**
@@ -1273,7 +1361,8 @@ public class BrowseFragment extends Fragment implements BrowseView {
                 filtered.videos.add(v);
             }
         }
-        mUserListsRow = filtered.videos.isEmpty() ? null : filtered;
+        // Sin listas guardadas la fila sigue: lleva la tarjeta «+ Nueva lista»
+        mUserListsRow = filtered;
     }
 
     /** Clave de una lista: su playlistId; si viene vacío, el channelId «VL…» sin el prefijo VL. */
@@ -1297,11 +1386,31 @@ public class BrowseFragment extends Fragment implements BrowseView {
             return;
         }
         final String key = userList ? listKey(video) : null;
+        if (key == null && isMusic()) {
+            // Tarjetas del inicio de Música: hoja nueva en español en vez del menú viejo de SmartTube
+            if (video.videoId != null) {
+                SongMenuSheet.show(requireActivity(), video, null);
+                return;
+            }
+            final String id = listKey(video);
+            if (id != null && !TextUtils.isEmpty(video.playlistId)) {
+                final Context c = requireContext();
+                new ListMenuSheet()
+                        .add(R.drawable.ic_share, getString(R.string.mobile_menu_share), () -> Utils.displaySharePlaylistDialog(c, id))
+                        .show(c, video.getTitle() != null ? video.getTitle().toString() : "",
+                                video.getSecondTitle(), video.getCardImageUrl());
+                return;
+            }
+        }
         if (key == null) {
             mBrowsePresenter.onVideoItemLongClicked(video);
             return;
         }
         final MusicLists marks = MusicLists.get(requireContext());
+        if (isMusic()) {
+            showListSheet(video, key, marks);
+            return;
+        }
         final CharSequence[] items = {
                 getString(marks.isInMusic(key) ? R.string.mobile_music_unmark : R.string.mobile_music_mark),
                 getString(R.string.mobile_music_more_options)
@@ -1309,28 +1418,63 @@ public class BrowseFragment extends Fragment implements BrowseView {
         new android.app.AlertDialog.Builder(requireContext(), android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setItems(items, (d, which) -> {
                     if (which == 0) {
-                        if (marks.isInMusic(key)) {
-                            java.util.List<String> all = new java.util.ArrayList<>();
-                            // Sin Música cargada (se abrió desde Listas) las listas visibles son la referencia;
-                            // con lista vacía, remove() borraría todas las marcas
-                            List<Video> known = mUserListsAll != null ? mUserListsAll.videos : mVideos;
-                            for (Video v : known) {
-                                all.add(listKey(v));
-                            }
-                            marks.remove(key, all);
-                            // Toast sin «Deshacer»: la librería material no está en las dependencias del módulo
-                            android.widget.Toast.makeText(requireContext(), R.string.mobile_music_removed,
-                                    android.widget.Toast.LENGTH_SHORT).show();
-                        } else {
-                            marks.add(key);
-                        }
-                        applyUserListsFilter();
-                        notifyVideos();
+                        toggleMusicMark(key, marks);
                     } else {
                         mBrowsePresenter.onVideoItemLongClicked(video);
                     }
                 })
                 .show();
+    }
+
+    /** Marca la lista como Música o la quita (según esté) y repinta «Tus listas». */
+    private void toggleMusicMark(String key, MusicLists marks) {
+        if (marks.isInMusic(key)) {
+            java.util.List<String> all = new java.util.ArrayList<>();
+            // Sin Música cargada (se abrió desde Listas) las listas visibles son la referencia;
+            // con lista vacía, remove() borraría todas las marcas
+            List<Video> known = mUserListsAll != null && !mUserListsAll.videos.isEmpty() ? mUserListsAll.videos : mVideos;
+            for (Video v : known) {
+                all.add(listKey(v));
+            }
+            marks.remove(key, all);
+            // Toast sin «Deshacer»: la librería material no está en las dependencias del módulo
+            android.widget.Toast.makeText(requireContext(), R.string.mobile_music_removed,
+                    android.widget.Toast.LENGTH_SHORT).show();
+        } else {
+            marks.add(key);
+        }
+        applyUserListsFilter();
+        notifyVideos();
+    }
+
+    /** Hoja de una lista de «Tus listas» (toque largo / ⋯): marcar en Música, compartir, cambiar nombre y eliminar. */
+    private void showListSheet(Video video, String key, MusicLists marks) {
+        final Context c = requireContext();
+        final String title = video.getTitle() != null ? video.getTitle().toString() : "";
+        new ListMenuSheet()
+                .add(R.drawable.ic_headphones, getString(marks.isInMusic(key) ? R.string.mobile_music_unmark : R.string.mobile_music_mark),
+                        () -> {
+                            if (isAdded()) {
+                                toggleMusicMark(key, marks);
+                            }
+                        })
+                .add(R.drawable.ic_share, getString(R.string.mobile_menu_share), () -> Utils.displaySharePlaylistDialog(c, key))
+                .add(R.drawable.ic_edit, getString(R.string.mobile_list_rename), () ->
+                        MusicListActions.rename(c, key, title, () -> {
+                            if (isAdded()) {
+                                loadUserLists(true);
+                            }
+                        }))
+                .add(R.drawable.ic_delete, getString(R.string.mobile_list_delete), () ->
+                        MusicListActions.delete(c, key, title, () -> {
+                            if (isAdded()) {
+                                if (marks.isChosen()) {
+                                    marks.remove(key, java.util.Collections.emptyList());
+                                }
+                                loadUserLists(true);
+                            }
+                        }))
+                .show(c, title, video.getSecondTitle(), video.getCardImageUrl());
     }
 
     /** Deja la fila de listas del usuario en la posición 1 (tras la primera fila del servidor), sin duplicar. */
@@ -1941,8 +2085,9 @@ public class BrowseFragment extends Fragment implements BrowseView {
         // colados); las listas de otras secciones van al reproductor de video
         PlaybackFragment.sOpenedFromMusic = mSelectedSectionId == MediaGroup.TYPE_MUSIC;
         PlaybackFragment.sOriginFresh = true;
-        if (isList && PlaybackFragment.sOpenedFromMusic && video.hasVideo()) {
-            // Mix de Música: pantalla de lista (ChannelUploadsFragment) en modo música, no el primer tema suelto
+        if (isList && PlaybackFragment.sOpenedFromMusic && (video.hasVideo() || isOwnList(video.playlistId))) {
+            // Mix de Música: pantalla de lista (ChannelUploadsFragment) en modo música, no el primer tema suelto.
+            // Una lista propia vacía no emite grupos y por el camino normal no abriría nada: siempre va a su pantalla
             ChannelUploadsPresenter.instance(requireContext()).openChannel(video);
             return;
         }
@@ -2007,7 +2152,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
                     && holder.row == mMusicRows.get(position)) {
                 int size = holder.row.videos.size(); // misma lista que usa holder.cards, ya crecida
                 if (size > holder.shown) {
-                    holder.cards.notifyItemRangeInserted(holder.shown, size - holder.shown);
+                    holder.cards.notifyItemRangeInserted(holder.shown + (holder.cards.userLists ? 1 : 0), size - holder.shown);
                     holder.shown = size;
                 }
                 return;
@@ -2064,8 +2209,20 @@ public class BrowseFragment extends Fragment implements BrowseView {
 
         @Override
         public void onBindViewHolder(@NonNull Holder holder, int position) {
-            final Video video = videos.get(position);
+            if (userLists && position == 0) {
+                // Primera tarjeta de «Tus listas»: «+ Nueva lista» (mismo tamaño, sin imagen de red)
+                Glide.with(holder.thumb).clear(holder.thumb);
+                holder.thumb.setScaleType(ImageView.ScaleType.CENTER);
+                holder.thumb.setImageResource(R.drawable.ic_accounts_plus);
+                holder.title.setText(R.string.mobile_list_new);
+                holder.subtitle.setText("");
+                holder.itemView.setOnClickListener(v -> onNewList());
+                holder.itemView.setOnLongClickListener(null);
+                return;
+            }
+            final Video video = videos.get(userLists ? position - 1 : position);
 
+            holder.thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
             holder.title.setText(video.getTitle());
             holder.subtitle.setText(video.getSecondTitle());
 
@@ -2088,7 +2245,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
 
         @Override
         public int getItemCount() {
-            return videos.size();
+            return userLists ? videos.size() + 1 : videos.size();
         }
     }
 

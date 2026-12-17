@@ -52,6 +52,43 @@
     <string name="mobile_music_unmark">Quitar de Música</string>
     <string name="mobile_music_removed">Se quitó de Música</string>
     <string name="mobile_music_more_options">Más opciones…</string>
+    <!-- Listas propias de YouTube desde Música -->
+    <string name="mobile_list_new">Nueva lista</string>
+    <string name="mobile_list_signin_needed">Inicia sesión para crear listas</string>
+    <string name="mobile_list_name_title">Ponle un nombre a tu lista</string>
+    <string name="mobile_list_name_hint">Nombre de la lista</string>
+    <string name="mobile_list_create">Crear</string>
+    <string name="mobile_list_save">Guardar</string>
+    <string name="mobile_list_rename">Cambiar nombre</string>
+    <string name="mobile_list_rename_title">Cambia el nombre de tu lista</string>
+    <string name="mobile_list_delete">Eliminar lista</string>
+    <string name="mobile_list_delete_confirm">¿Eliminar «%1$s»? No se puede deshacer</string>
+    <string name="mobile_list_remove_song">Quitar de esta lista</string>
+    <string name="mobile_list_error">No se pudo completar. Revisa tu sesión y conexión</string>
+    <string name="mobile_list_name_pill">Nombre</string>
+    <string name="mobile_list_play">Reproducir</string>
+    <string name="mobile_list_shuffle">Aleatorio</string>
+    <string name="mobile_list_empty">Esta lista está vacía</string>
+    <plurals name="mobile_list_songs_count">
+        <item quantity="one">%1$d canción</item>
+        <item quantity="other">%1$d canciones</item>
+    </plurals>
+    <!-- Hoja de opciones de una canción -->
+    <string name="mobile_menu_share">Compartir</string>
+    <string name="mobile_menu_add_to_list">Agregar a lista</string>
+    <string name="mobile_menu_add_to_next">Agregar a Siguientes</string>
+    <string name="mobile_menu_go_next">Ir a Siguientes</string>
+    <string name="mobile_menu_go_artist">Ir al artista</string>
+    <string name="mobile_menu_not_interested">No me interesa</string>
+    <string name="mobile_menu_not_interested_done">Se excluyó de tus gustos</string>
+    <string name="mobile_menu_added_next">Agregada a Siguientes</string>
+    <string name="mobile_menu_cancel">Cancelar</string>
+    <string name="mobile_menu_done">Listo</string>
+    <string name="mobile_menu_save_in">Guardar en</string>
+    <string name="mobile_menu_signin_save">Inicia sesión para guardar en listas</string>
+    <string name="mobile_menu_no_lists">Todavía no tienes listas. Crea la primera con «Nueva lista»</string>
+    <string name="mobile_menu_added_to">Agregada a «%1$s»</string>
+    <string name="mobile_menu_removed_from">Quitada de «%1$s»</string>
     <!-- Reproductor: barra superior y hoja de ajustes -->
     <string name="player_close">Salir del reproductor</string>
     <string name="player_cc">Subtítulos</string>

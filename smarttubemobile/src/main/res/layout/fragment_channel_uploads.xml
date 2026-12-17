@@ -36,6 +36,17 @@
             android:textColor="#F1F1F1"
             android:textSize="18sp"
             android:textStyle="bold"/>
+
+        <!-- ⋮ de la lista: solo en listas abiertas desde Música -->
+        <ImageButton
+            android:id="@+id/uploads_menu"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="4dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/mobile_playlist_more"
+            android:src="@drawable/ic_more_vert"
+            android:visibility="gone"/>
     </LinearLayout>
 
     <FrameLayout

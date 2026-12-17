@@ -7,16 +7,22 @@ import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
+import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerConstants;
+import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
+import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.ChannelUploadsPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.ChannelUploadsView;
@@ -44,6 +50,17 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
     private boolean mFirstResume = true;
     private boolean mFromMusic;
     private String mListPlaylistId;
+    // Cabecera de la lista (solo desde Música): primera fila de la lista, antes de las canciones
+    private View mHeader;
+    private ImageView mHeaderCover;
+    private TextView mHeaderName;
+    private TextView mHeaderCount;
+    private View mHeaderPills;
+    private ImageButton mMenuButton;
+    private String mCoverUrl;
+    private TextView mHeaderEmpty;
+    // La carga terminó y no hay canciones (lista vacía o se quitó la última): estado vacío y carátula vacía
+    private boolean mEmpty;
     // Último grupo recibido: trae la clave de la siguiente página (sin clave al terminar la lista)
     private MediaGroup mLastMediaGroup;
 
@@ -77,35 +94,35 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
         mAdapter = new PlaylistVideoAdapter(mVideos, getResources().getDisplayMetrics().widthPixels, mFromMusic, new PlaylistVideoAdapter.Listener() {
             @Override
             public void onClick(Video video) {
-                if (mFromMusic) {
-                    // Lista de Música: el tema sale en la playlist, no sola (así «Siguientes» sigue la lista)
-                    if (TextUtils.isEmpty(video.playlistId)) {
-                        video.playlistId = mListPlaylistId;
-                    }
-                    if (video.playlistIndex < 0) {
-                        int pos = mVideos.indexOf(video);
-                        if (pos >= 0) {
-                            video.playlistIndex = pos;
-                        }
-                    }
-                    shareSongList(video);
-                }
-                // Reproductor decide el modo (música/normal) en su próximo setVideo
-                PlaybackFragment.sOpenedFromMusic = mFromMusic;
-                PlaybackFragment.sOriginFresh = true;
-                mPresenter.onVideoItemClicked(video);
+                openSong(video);
             }
 
             @Override
             public void onLongClick(Video video) {
-                mPresenter.onVideoItemLongClicked(video);
+                if (mFromMusic && video.videoId != null) {
+                    // Hoja de opciones de Música; en una lista propia suma «Quitar de esta lista»
+                    SongMenuSheet.Options options = new SongMenuSheet.Options();
+                    if (BrowseFragment.isOwnList(mListPlaylistId)) {
+                        options.listId = mListPlaylistId;
+                        options.onRemovedFromList = () -> removeRow(video);
+                    }
+                    SongMenuSheet.show(requireActivity(), video, options);
+                } else {
+                    mPresenter.onVideoItemLongClicked(video);
+                }
             }
         });
 
         RecyclerView list = root.findViewById(R.id.uploads_list);
         final LinearLayoutManager layoutManager = new LinearLayoutManager(requireContext());
         list.setLayoutManager(layoutManager);
-        list.setAdapter(mAdapter);
+        if (mFromMusic) {
+            setupHeader(inflater, list, root);
+            list.setAdapter(new ConcatAdapter(new HeaderAdapter(mHeader), mAdapter));
+        } else {
+            list.setAdapter(mAdapter);
+        }
+        final int headerRows = mFromMusic ? 1 : 0;
 
         // Paginación: al acercarse al final se avisa al presenter, una vez por cada "último video"
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -115,7 +132,7 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
                     return;
                 }
 
-                if (layoutManager.findLastVisibleItemPosition() >= mVideos.size() - 3) {
+                if (layoutManager.findLastVisibleItemPosition() >= mVideos.size() - 3 + headerRows) {
                     Video lastVideo = mVideos.get(mVideos.size() - 1);
 
                     if (lastVideo != mLastScrollEndVideo) {
@@ -155,10 +172,196 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
 
         // Se anula todo lo de la vista: los avisos tardíos del presenter se descartan en runOnUi
         mAdapter = null;
+        mHeader = null;
+        mHeaderCover = null;
+        mHeaderName = null;
+        mHeaderCount = null;
+        mHeaderPills = null;
+        mHeaderEmpty = null;
+        mMenuButton = null;
         mTitleView = null;
         mProgress = null;
         if (mPresenter != null) {
             mPresenter.onViewDestroyed();
+        }
+    }
+
+    /** Toque en una canción (o ▶ / aleatorio de la cabecera): la abre en el reproductor, con la lista de Música si hay. */
+    private void openSong(Video video) {
+        if (mFromMusic) {
+            // Lista de Música: el tema sale en la playlist, no sola (así «Siguientes» sigue la lista)
+            if (TextUtils.isEmpty(video.playlistId)) {
+                video.playlistId = mListPlaylistId;
+            }
+            if (video.playlistIndex < 0) {
+                int pos = mVideos.indexOf(video);
+                if (pos >= 0) {
+                    video.playlistIndex = pos;
+                }
+            }
+            shareSongList(video);
+        }
+        // Reproductor decide el modo (música/normal) en su próximo setVideo
+        PlaybackFragment.sOpenedFromMusic = mFromMusic;
+        PlaybackFragment.sOriginFresh = true;
+        mPresenter.onVideoItemClicked(video);
+    }
+
+    /** La canción ya no está en la lista (se quitó): la fila se va y las de abajo se renumeran. */
+    private void removeRow(Video video) {
+        int pos = mVideos.indexOf(video);
+        if (pos >= 0 && mAdapter != null) {
+            mVideos.remove(pos);
+            mEmpty = mVideos.isEmpty();
+            mAdapter.notifyItemRemoved(pos);
+            mAdapter.notifyItemRangeChanged(pos, mVideos.size() - pos); // renumera las filas de abajo
+            bindHeader();
+        }
+    }
+
+    // ---- Cabecera (listas abiertas desde Música) ----
+
+    private void setupHeader(LayoutInflater inflater, RecyclerView list, View root) {
+        mHeader = inflater.inflate(R.layout.header_music_list, list, false);
+        mHeaderCover = mHeader.findViewById(R.id.list_cover);
+        MusicSheet.roundCorners(mHeaderCover, 12);
+        mHeaderName = mHeader.findViewById(R.id.list_name);
+        mHeaderCount = mHeader.findViewById(R.id.list_count);
+        mHeaderPills = mHeader.findViewById(R.id.list_pills);
+        mHeaderEmpty = mHeader.findViewById(R.id.list_empty);
+        mHeader.findViewById(R.id.list_share).setOnClickListener(v -> shareList());
+        mHeader.findViewById(R.id.list_play).setOnClickListener(v -> {
+            if (!mVideos.isEmpty()) {
+                openSong(mVideos.get(0));
+            }
+        });
+        mHeader.findViewById(R.id.list_shuffle).setOnClickListener(v -> {
+            if (!mVideos.isEmpty()) {
+                // Modo aleatorio del reproductor (el mismo botón de la pantalla Canción) y arranca en una al azar
+                PlayerData.instance(requireContext()).setPlaybackMode(PlayerConstants.PLAYBACK_MODE_SHUFFLE);
+                openSong(mVideos.get((int) (Math.random() * mVideos.size())));
+            }
+        });
+        mHeader.findViewById(R.id.list_pill_name).setOnClickListener(v -> renameList());
+        // El nombre ya va en grande en la cabecera: se esconde el de la barra (el ⋮ conserva su sitio)
+        mTitleView.setVisibility(View.INVISIBLE);
+        mMenuButton = root.findViewById(R.id.uploads_menu);
+        mMenuButton.setOnClickListener(v -> showListMenu());
+    }
+
+    /** Pone nombre, cuenta, carátula y botones según lo que ya llegó; se llama al cambiar la lista, no al desplazar. */
+    private void bindHeader() {
+        if (mHeader == null) {
+            return;
+        }
+        mHeaderName.setText(mTitleView != null ? mTitleView.getText() : "");
+        int n = mVideos.size();
+        String count = getResources().getQuantityString(R.plurals.mobile_list_songs_count, n, n);
+        MediaGroup last = mLastMediaGroup;
+        if (last != null && last.getNextPageKey() != null) {
+            count = count.replaceFirst(String.valueOf(n), n + "+"); // faltan páginas por cargar
+        }
+        mHeaderCount.setText(n > 0 || mEmpty ? count : "");
+        mHeaderEmpty.setVisibility(mEmpty ? View.VISIBLE : View.GONE);
+        // Sin canciones no hay nada que reproducir
+        int playVis = mEmpty ? View.GONE : View.VISIBLE;
+        mHeader.findViewById(R.id.list_play).setVisibility(playVis);
+        mHeader.findViewById(R.id.list_shuffle).setVisibility(playVis);
+
+        // Carátula de la lista si salió en «Tus listas»; si no, la de la primera canción. Vacía: la carátula vacía
+        // (la de «Tus listas» puede seguir siendo la de la canción que se acaba de quitar)
+        Video known = BrowseFragment.ownList(mListPlaylistId);
+        String cover = null;
+        if (!mEmpty) {
+            cover = known != null ? known.getCardImageUrl() : null;
+            if (TextUtils.isEmpty(cover) && n > 0) {
+                cover = mVideos.get(0).getCardImageUrl(); // la tarjeta de una lista recién llenada aún no trae carátula
+            }
+        }
+        if (!TextUtils.equals(cover, mCoverUrl)) {
+            mCoverUrl = cover;
+            MusicSheet.setCover(mHeaderCover, cover, 220);
+        }
+        mHeaderPills.setVisibility(isOwnList() ? View.VISIBLE : View.GONE);
+        mMenuButton.setVisibility(mListPlaylistId != null ? View.VISIBLE : View.GONE);
+    }
+
+    private boolean isOwnList() {
+        return mFromMusic && BrowseFragment.isOwnList(mListPlaylistId);
+    }
+
+    private void shareList() {
+        if (!TextUtils.isEmpty(mListPlaylistId)) {
+            Utils.displaySharePlaylistDialog(requireContext(), mListPlaylistId);
+        }
+    }
+
+    /** ⋮: Compartir y, si la lista es del usuario, Cambiar nombre y Eliminar lista. */
+    private void showListMenu() {
+        if (mListPlaylistId == null || mTitleView == null) {
+            return;
+        }
+        ListMenuSheet menu = new ListMenuSheet()
+                .add(R.drawable.ic_share, getString(R.string.mobile_menu_share), this::shareList);
+        if (isOwnList()) {
+            menu.add(R.drawable.ic_edit, getString(R.string.mobile_list_rename), this::renameList)
+                    .add(R.drawable.ic_delete, getString(R.string.mobile_list_delete), this::deleteList);
+        }
+        Video known = BrowseFragment.ownList(mListPlaylistId);
+        menu.show(requireContext(), mTitleView.getText(), mHeaderCount != null ? mHeaderCount.getText() : null, mCoverUrl != null ? mCoverUrl
+                : (known != null && !mEmpty ? known.getCardImageUrl() : null));
+    }
+
+    private void renameList() {
+        if (!isOwnList() || mTitleView == null) {
+            return;
+        }
+        final String current = mTitleView.getText().toString();
+        MusicListActions.rename(requireContext(), mListPlaylistId, current, newName -> {
+            // El aviso puede llegar con la vista ya cerrada
+            if (mTitleView != null) {
+                mTitleView.setText(newName);
+                bindHeader();
+            }
+            BrowseFragment.refreshOwnLists(); // «Tus listas» muestra el nombre nuevo
+        });
+    }
+
+    private void deleteList() {
+        if (!isOwnList() || mTitleView == null) {
+            return;
+        }
+        final String id = mListPlaylistId;
+        MusicListActions.delete(requireContext(), id, mTitleView.getText().toString(), () -> {
+            if (isAdded()) {
+                closeSelf();
+            }
+            BrowseFragment.onListDeleted(id);
+        });
+    }
+
+    /** La cabecera es una sola fila al principio de la lista: se arma una vez y se reutiliza. */
+    private static final class HeaderAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+        private final View mView;
+
+        HeaderAdapter(View view) {
+            mView = view;
+        }
+
+        @NonNull
+        @Override
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            return new RecyclerView.ViewHolder(mView) {
+            };
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+        }
+
+        @Override
+        public int getItemCount() {
+            return 1;
         }
     }
 
@@ -245,8 +448,10 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
             if (!toAdd.isEmpty()) {
                 int start = mVideos.size();
                 mVideos.addAll(toAdd);
+                mEmpty = false;
                 mAdapter.notifyItemRangeInserted(start, toAdd.size());
             }
+            bindHeader();
         });
     }
 
@@ -260,13 +465,40 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
             // La misma pantalla se reutiliza para otra lista: título y playlist de la anterior no valen
             mListPlaylistId = null;
             mTitleView.setText("");
+            mCoverUrl = null;
+            mEmpty = false;
             mAdapter.notifyDataSetChanged();
+            bindHeader();
         });
     }
 
     @Override
     public void showProgressBar(boolean show) {
-        runOnUi(() -> mProgress.setVisibility(show ? View.VISIBLE : View.GONE));
+        runOnUi(() -> {
+            mProgress.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (!show && mFromMusic && mVideos.isEmpty() && mHeader != null) {
+                markEmpty();
+            }
+        });
+    }
+
+    /**
+     * La carga terminó sin canciones. Una lista vacía no emite ningún grupo (ni título ni id): se toman de la tarjeta que se
+     * tocó. Solo se marca si la lista es propia: en otras, vacío es más bien un fallo de carga.
+     */
+    private void markEmpty() {
+        Video channel = mPresenter != null ? mPresenter.getChannel() : null;
+        if (mListPlaylistId == null && channel != null && BrowseFragment.isOwnList(channel.playlistId)) {
+            mListPlaylistId = channel.playlistId;
+            if (TextUtils.isEmpty(mTitleView.getText()) && channel.getTitle() != null) {
+                mTitleView.setText(channel.getTitle());
+            }
+        }
+        if (!isOwnList()) {
+            return;
+        }
+        mEmpty = true;
+        bindHeader();
     }
 
     /** Corre en el hilo principal y solo si la vista sigue viva (los avisos del presenter pueden llegar tarde o desde otro hilo). */
