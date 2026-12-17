@@ -903,7 +903,8 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
      */
     private void mergeSongList(VideoGroup group) {
         String pl = mVideo == null ? null : mVideo.playlistId;
-        if (!mMusicSession || pl == null || isRadioListId(pl) || (mSongList != null && !pl.equals(mSongListId))) {
+        // Un Mix sin tocar no crea lista sola: solo se «congela» (freezeMixIfNeeded) al primer cambio del usuario
+        if (!mMusicSession || pl == null || (isRadioListId(pl) && mSongList == null) || (mSongList != null && !pl.equals(mSongListId))) {
             return;
         }
         List<Video> section = mAdapter.getPlaylistVideos();
@@ -913,16 +914,35 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         if (mSongList == null) {
             setSongList(new ArrayList<>(), pl);
         }
-        adoptSongPaging(group);
-        if (section.size() <= mSongList.size()) {
-            return;
+        // Mix congelado: la sección es una ventana que se recarga en cada tema e incluye canciones anteriores a la
+        // actual; solo cuenta lo que va después de la actual. Tampoco se pagina (traería esas anteriores al final).
+        boolean mix = isRadioListId(mSongListId);
+        int from = 0;
+        if (mix) {
+            int cur = -1;
+            for (int i = 0; i < section.size(); i++) {
+                if (sameVideo(section.get(i), mVideo)) {
+                    cur = i;
+                    break;
+                }
+            }
+            if (cur < 0) {
+                return;
+            }
+            from = cur + 1;
+        } else {
+            adoptSongPaging(group);
+            if (section.size() <= mSongList.size()) {
+                return;
+            }
         }
         HashSet<String> ids = new HashSet<>(mSongRemoved);
         for (Video v : mSongList) {
             ids.add(v.videoId);
         }
         boolean added = false;
-        for (Video v : section) {
+        for (int i = from; i < section.size(); i++) {
+            Video v = section.get(i);
             if (v.videoId != null && ids.add(v.videoId)) {
                 mSongList.add(v);
                 added = true;
@@ -972,6 +992,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         if (idx + 1 < mSongList.size()) {
             openSuggestion(mSongList.get(idx + 1));
             return true;
+        }
+        if (isRadioListId(mSongListId)) {
+            return false; // Mix congelado: tras la última sigue el mix, que lo decide common
         }
         if (mVideo.nextMediaItem != null) {
             openSuggestion(Video.from(mVideo.nextMediaItem));
@@ -1023,6 +1046,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
      * la actual no se tocan). Lo que llegó por paginación mientras arrastraba se conserva al final.
      */
     private void reorderNext(List<Video> newNext) {
+        freezeMixIfNeeded();
         int cur = songIndex(mVideo);
         if (mSongList == null || cur < 0) {
             return;
@@ -1052,7 +1076,42 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mSongList.addAll(rest);
     }
 
+    /**
+     * Un Mix (radio sin lista) pasa a ser lista al primer cambio del usuario en «Siguientes»: mSongList queda con la
+     * actual y lo que el mix trae después, y de ahí en adelante todo funciona como con lista. Solo de la actual en
+     * adelante: las anteriores no deben aparecer de golpe arriba. Solo vale para la sesión.
+     */
+    private void freezeMixIfNeeded() {
+        if (!mMusicSession || mSongList != null || mVideo == null || mVideo.videoId == null || !isRadioListId(mVideo.playlistId)) {
+            return;
+        }
+        List<Video> list = new ArrayList<>();
+        HashSet<String> ids = new HashSet<>();
+        list.add(mVideo);
+        ids.add(mVideo.videoId);
+        List<Video> mix = mAdapter.getPlaylistVideos();
+        if (mix != null) {
+            int cur = -1;
+            for (int i = 0; i < mix.size(); i++) {
+                if (sameVideo(mix.get(i), mVideo)) {
+                    cur = i;
+                    break;
+                }
+            }
+            for (int i = cur + 1; i < mix.size(); i++) {
+                Video v = mix.get(i);
+                if (v != null && v.videoId != null && ids.add(v.videoId)) {
+                    list.add(v);
+                }
+            }
+        }
+        setSongList(list, mVideo.playlistId);
+    }
+
     private void removeFromNext(Video video, boolean fromQueue) {
+        if (!fromQueue) {
+            freezeMixIfNeeded(); // antes de anotar el quitado: setSongList limpia mSongRemoved
+        }
         if (fromQueue) {
             Playlist.instance().remove(video);
         } else if (mSongList != null && video != null && video.videoId != null) {
@@ -1338,7 +1397,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
                 }
             }
         }
-        return new SongController.Sheet(result, currentRow, currentRow + 1, queueCount, -1);
+        // En un Mix todo lo que sigue a la actual (cola y mix) es un solo bloque movible, como con lista
+        boolean mixBlock = currentRow >= 0 && isRadioListId(mVideo.playlistId);
+        return new SongController.Sheet(result, currentRow, currentRow + 1, queueCount, mixBlock ? currentRow + 1 + queueCount : -1);
     }
 
     private static boolean containsVideo(List<Video> list, Video video) {
@@ -2329,6 +2390,11 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         sPendingSongGroup = null;
         // Otra lista, o fuera de la playlist: la lista deja de valer (salvo que el tema esté en ella)
         if (mSongList != null && item != null && !(mSongListId != null && mSongListId.equals(item.playlistId)) && songIndex(item) < 0) {
+            setSongList(null, null);
+            pagingGroup = null;
+        }
+        // Mix congelado y se abre un tema que no está en él: se descarta y el Mix vuelve a su comportamiento normal
+        if (mSongList != null && item != null && isRadioListId(mSongListId) && songIndex(item) < 0) {
             setSongList(null, null);
             pagingGroup = null;
         }
