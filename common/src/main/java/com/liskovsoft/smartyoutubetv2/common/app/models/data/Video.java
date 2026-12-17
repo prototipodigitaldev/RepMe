@@ -324,6 +324,11 @@ public final class Video {
         return hasVideo() ? extractAuthor(subtitle) : extractAuthor(YouTubeHelper.createInfo(mainTitle, subtitle));
     }
 
+    /** Autor sacado solo del texto secundario de la lista (no del canal que dejan los metadatos tras sync). */
+    public String getListAuthor() {
+        return extractAuthor(secondTitle);
+    }
+
     public VideoGroup getGroup() {
         return group != null ? group.get() : null;
     }
