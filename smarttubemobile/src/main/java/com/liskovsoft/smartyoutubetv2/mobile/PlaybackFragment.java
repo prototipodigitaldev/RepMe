@@ -98,6 +98,8 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private SimpleExoPlayer mPlayer;
     private ExoPlayerInitializer mPlayerInitializer;
     private ExoPlayerController mExoPlayerController;
+    // El vivo ya se puso en el borde al abrirlo
+    private boolean mLiveStartDone;
     private PlaybackPresenter mPlaybackPresenter;
     private Video mVideo;
     private boolean mIsEngineBlocked;
@@ -208,6 +210,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mCover.setScaleType(ImageView.ScaleType.FIT_CENTER);
         mCover.setVisibility(View.GONE);
         View controller = mPlayerView.findViewById(com.google.android.exoplayer2.ui.R.id.exo_controller);
+        if (controller instanceof com.google.android.exoplayer2.ui.PlayerControlView) {
+            LiveBar.attach((com.google.android.exoplayer2.ui.PlayerControlView) controller, mLiveSource);
+        }
         mPlayerView.addView(mCover, Math.max(0, mPlayerView.indexOfChild(controller)),
                 new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         mModeSwitch = inflater.inflate(R.layout.view_mode_switch, mPlayerView, false);
@@ -1217,6 +1222,32 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     }
 
     /** Lo que necesita la pantalla Canción de la activity. Tocar un similar sigue el camino de los recomendados de la lista. */
+    // Borde vivo para la barra de tiempo (reproductor y modo canción)
+    private final LiveBar.Source mLiveSource = new LiveBar.Source() {
+        @Override
+        public boolean isLive() {
+            return mVideo != null && mVideo.isLive && mPlayer != null;
+        }
+
+        @Override
+        public long edgeMs() {
+            return mPlayer != null ? LiveBar.edgeMs(mPlayer, mExoPlayerController.getLiveDurationMs()) : -1;
+        }
+
+        @Override
+        public void seekTo(long positionMs) {
+            if (mPlayer == null) {
+                return;
+            }
+            // Ventana dinámica: el player sabe cuál es su borde; si no (SABR), se va a la posición calculada
+            if (mPlayer.isCurrentWindowDynamic()) {
+                mPlayer.seekToDefaultPosition();
+            } else {
+                mExoPlayerController.setPositionMs(positionMs);
+            }
+        }
+    };
+
     private final SongController.Host mSongHost = new SongController.Host() {
         @Override
         public void onBack() {
@@ -1271,6 +1302,11 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         @Override
         public Video getVideo() {
             return mVideo;
+        }
+
+        @Override
+        public LiveBar.Source getLiveSource() {
+            return mLiveSource;
         }
 
         @Override
@@ -1846,6 +1882,21 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mPlayer = mPlayerInitializer.createPlayer(requireContext(), renderersFactory, trackSelector);
         mExoPlayerController.setPlayer(mPlayer);
         mPlayerView.setPlayer(mPlayer);
+        mPlayer.addListener(new Player.EventListener() {
+            @Override
+            public void onPlayerStateChanged(boolean playWhenReady, int playbackState) {
+                // Un vivo se abre en el borde (no donde quedó la posición guardada ni al inicio de la ventana), una vez por video
+                if (playbackState == Player.STATE_READY && !mLiveStartDone && mLiveSource.isLive()) {
+                    long edge = mLiveSource.edgeMs();
+                    if (edge > 0) {
+                        mLiveStartDone = true;
+                        if (edge - mPlayer.getCurrentPosition() > LiveBar.EDGE_MARGIN_MS) {
+                            mLiveSource.seekTo(Math.max(0, edge - 5_000));
+                        }
+                    }
+                }
+            }
+        });
         if (mPlayer.getTextComponent() != null) {
             mPlayer.getTextComponent().addTextOutput(mSubtitleManager);
         }
@@ -2103,6 +2154,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         boolean sameVideo = mVideo != null && item != null && mVideo.videoId != null && mVideo.videoId.equals(item.videoId);
         MediaGroup pagingGroup = null;
         mVideo = item;
+        if (!sameVideo) {
+            mLiveStartDone = false;
+        }
         if (sOriginFresh) {
             // Apertura nueva desde Browse (también si la activity ya estaba viva): decide la sesión de nuevo
             mMusicSession = sOpenedFromMusic;

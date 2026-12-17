@@ -69,6 +69,10 @@ final class PlaybackSession {
             if (duration > 0 && !video.isLive) {
                 md.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration);
             }
+            // El mini reproductor pinta la línea llena al final en vivo (no hay duración)
+            if (video.isLive) {
+                md.putLong(MiniPlayerView.KEY_LIVE, 1);
+            }
             return md.build();
         });
 

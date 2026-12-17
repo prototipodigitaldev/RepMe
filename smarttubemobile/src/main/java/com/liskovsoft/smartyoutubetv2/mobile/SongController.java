@@ -75,6 +75,9 @@ final class SongController {
 
         @Nullable Video getVideo();
 
+        /** Borde vivo para la barra de tiempo cuando el video es en vivo. */
+        LiveBar.Source getLiveSource();
+
         @Nullable String getTitle();
 
         @Nullable String getCoverUrl();
@@ -888,6 +891,7 @@ final class SongController {
         mLike = mRoot.findViewById(R.id.song_like);
         mDislike = mRoot.findViewById(R.id.song_dislike);
         mControls = mRoot.findViewById(R.id.song_controls);
+        LiveBar.attach(mControls, mHost.getLiveSource());
         mShuffle = mControls.findViewById(R.id.song_shuffle);
         mRepeat = mControls.findViewById(R.id.song_repeat);
         mTabNext = mRoot.findViewById(R.id.song_tab_next);

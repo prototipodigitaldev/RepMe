@@ -41,6 +41,8 @@ import java.util.List;
  * PlaybackFragment publica el token con {@link #publish}: null = no hay música (la barra se oculta).
  */
 public class MiniPlayerView extends FrameLayout {
+    /** Marca propia en los metadatos de la sesión: el video es en vivo (sin duración) */
+    static final String KEY_LIVE = "mitube.live";
     private static final long TICK_MS = 1000;
 
     private static MediaSessionCompat.Token sToken;
@@ -449,6 +451,10 @@ public class MiniPlayerView extends FrameLayout {
         MediaMetadataCompat md = mController.getMetadata();
         PlaybackStateCompat state = mController.getPlaybackState();
         long duration = md != null ? md.getLong(MediaMetadataCompat.METADATA_KEY_DURATION) : 0;
+        if (md != null && md.getLong(KEY_LIVE) == 1) {
+            mProgress.setProgress(1000); // en vivo: línea llena, al final
+            return;
+        }
         if (state == null || duration <= 0) {
             mProgress.setProgress(0);
             return;
