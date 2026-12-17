@@ -24,6 +24,7 @@
     <dimen name="music_player_play_circle">84dp</dimen>
     <dimen name="music_player_play_padding">19dp</dimen>
     <dimen name="music_player_time_text">15sp</dimen>
+    <dimen name="music_player_artist_size">17sp</dimen>
     <dimen name="music_player_next_text">20sp</dimen>
     <!-- Separación entre la fila de botones y la pestaña «Siguientes» (la portada cede ese espacio) -->
     <dimen name="music_player_bottom_gap">48dp</dimen>

@@ -598,7 +598,7 @@ final class SongController {
         float gap = 2 * d;
         float ts1 = 1f, as1 = 1f;
         float ts2 = 0.95f, as2 = 1.03f;
-        float ts3 = 18f / 20f, as3 = 15f / 14f; // sp de la barrita / sp del panel
+        float ts3 = 18f / 20f, as3 = 15f / (mArtist.getTextSize() / d); // sp de la barrita / sp del panel (el del artista sale de dimens)
         float rMini = mp[6] - contentLeft;
         float rMiniA = mp[10] - contentLeft;
         float none = 1e6f;

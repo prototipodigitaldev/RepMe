@@ -34,6 +34,7 @@ public class MarqueeTitleView extends AppCompatTextView {
 
     private final int mGravity0;
     private boolean mOverflow;
+    private boolean mConfigured; // ya se aplicó la configuración de texto (la primera vez aunque no desborde)
     private int mMax;           // px que hay que deslizar para ver el final
     private boolean mShown;     // visible y acoplada
     private boolean mSuspended; // tapada por otra capa que sigue «visible» para Android (reproductor grande sobre el mini)
@@ -101,7 +102,11 @@ public class MarqueeTitleView extends AppCompatTextView {
         float tw = avail > 0 && t != null ? getPaint().measureText(t, 0, t.length()) : 0f;
         boolean over = avail > 0 && tw > avail;
         mMax = over ? (int) Math.ceil(tw - avail) : 0;
-        if (over != mOverflow) {
+        // La primera vez se aplica siempre: android:singleLine deja horizontallyScrolling en true y, con el texto centrado,
+        // TextView lo centra con un scrollX enorme (~524000 px). El scrollTo(0, 0) de abajo lo sacaba de la vista y el
+        // texto corto (el artista) desaparecía.
+        if (over != mOverflow || !mConfigured) {
+            mConfigured = true;
             mOverflow = over;
             setHorizontalFadingEdgeEnabled(over);
             if (over) {
