@@ -135,21 +135,23 @@
 
         <ImageButton
             android:id="@+id/playback_cc"
+            android:scaleType="fitCenter"
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="@null"
             android:alpha="0.55"
             android:contentDescription="@string/player_cc"
-            android:padding="12dp"
+            android:padding="6dp"
             android:src="@drawable/ic_cc" />
 
         <ImageButton
             android:id="@+id/playback_settings"
+            android:scaleType="fitCenter"
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="@null"
             android:contentDescription="@string/player_settings"
-            android:padding="12dp"
+            android:padding="6dp"
             android:src="@drawable/ic_settings" />
     </LinearLayout>
 
@@ -299,6 +301,7 @@
 
     <ImageButton
         android:id="@+id/playback_fullscreen"
+        android:scaleType="fitCenter"
         android:layout_width="52dp"
         android:layout_height="52dp"
         android:layout_gravity="bottom|end"
@@ -306,7 +309,7 @@
         android:layout_marginBottom="30dp"
         android:background="@null"
         android:contentDescription="Pantalla completa"
-        android:padding="10dp"
+        android:padding="2dp"
         android:src="@drawable/ic_fullscreen" />
 
     <!-- Barra roja en el borde inferior, con fondo gris translúcido -->

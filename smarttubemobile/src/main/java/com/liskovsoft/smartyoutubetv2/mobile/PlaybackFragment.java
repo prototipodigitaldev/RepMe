@@ -746,6 +746,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
     /** Estado de la fila de íconos: comentarios ocultos en vivos/próximos; me gusta / no me gusta rellenos si están activos. */
     private void updateFullscreenActions() {
+        if (!isAdded()) {
+            return; // toques repetidos: onNewVideo puede llegar con el fragmento ya desprendido
+        }
         updateAutoplayButton();
         if (mActionsRow == null) {
             return;
@@ -767,14 +770,14 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     }
 
     /**
-     * Interruptor de reproducción automática: solo en horizontal y donde el ajuste aplica (ver stopAfterVideo: no en
+     * Interruptor de reproducción automática: en horizontal y vertical, donde el ajuste aplica (ver stopAfterVideo: no en
      * Shorts ni Música). Se refresca al cambiar de video, de orientación o al mostrar los controles; nunca por cuadro.
      */
     private void updateAutoplayButton() {
-        if (mAutoplayButton == null) {
+        if (mAutoplayButton == null || !isAdded()) {
             return;
         }
-        boolean show = isLandscape() && mVideo != null && !mMusicSession && !mVideo.isShorts && !mVideo.belongsToMusic()
+        boolean show = mVideo != null && !mMusicSession && !mVideo.isShorts && !mVideo.belongsToMusic()
                 && (mShorts == null || !mShorts.isActive());
         mAutoplayButton.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show) {
@@ -841,7 +844,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
      * La miniatura se pide a Glide solo si cambió la URL; no corre por cuadro ni al aparecer los controles.
      */
     private void updateMoreButton() {
-        if (mMoreButton == null) {
+        if (mMoreButton == null || !isAdded()) {
             return;
         }
         Video v = mNextVideo != null ? mNextVideo : mAdapter.getFirstSuggestion();
