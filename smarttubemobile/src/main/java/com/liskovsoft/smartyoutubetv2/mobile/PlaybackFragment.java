@@ -25,6 +25,7 @@ import android.content.pm.PackageManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.text.TextUtils;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -53,6 +54,10 @@ import com.liskovsoft.smartyoutubetv2.common.exoplayer.other.SubtitleManager;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
+import com.liskovsoft.sharedutils.rx.RxHelper;
+import com.liskovsoft.youtubeapi.service.YouTubeMediaItemService;
+import io.reactivex.Observable;
 import io.reactivex.disposables.Disposable;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager;
@@ -118,6 +123,22 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private ChatAdapter mChatAdapter;
     private View mChatSheet;
     private boolean mChatClosedByUser;
+    // Panel de comentarios (solo lectura): sube sobre la lista inferior; el video sigue sonando arriba
+    private View mCommentsSheet;
+    private CommentsAdapter mCommentsAdapter;
+    private RecyclerView mCommentsList;
+    private boolean mCommentsOpen;
+    private ViewGroup mCommentsHome; // contenedor original del panel (abajo, en vertical)
+    private Disposable mCommentsAction;
+    // Panel «Más videos» (solo horizontal): columna a la derecha con las sugerencias; el botón vive en los controles
+    private View mMoreSheet;
+    private RecyclerView mMoreList;
+    private PlaybackListAdapter.VideosAdapter mMoreAdapter;
+    private boolean mMoreOpen;
+    private View mMoreButton;
+    private ImageView mMoreThumb;
+    private String mMoreThumbUrl; // miniatura ya pedida a Glide: no se vuelve a pedir si no cambia
+    private Video mNextVideo;
     // Solo audio (videos de Música): el renderer de video se apaga y una carátula tapa la superficie, bajo los controles
     private ImageView mCover;
     private boolean mAudioOnly;
@@ -128,6 +149,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private DefaultTrackSelector mTrackSelector;
     // Barra superior del controlador: botón CC (resaltado si hay subtítulos prendidos)
     private ImageButton mCcButton;
+    private ImageButton mAutoplayButton;
     // Raíz del layout del fragmento
     private View mRoot;
     // onDestroy ya corrió (los callbacks tardíos no deben tocar vistas)
@@ -233,7 +255,12 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             return insets;
         });
         // En horizontal el selector aparece y se esconde con los controles (solo en el evento, nunca por cuadro)
-        mPlayerView.setControllerVisibilityListener(visibility -> updateModeSwitchVisibility());
+        mPlayerView.setControllerVisibilityListener(visibility -> {
+            updateModeSwitchVisibility();
+            if (visibility == View.VISIBLE) {
+                updateAutoplayButton();
+            }
+        });
         mVideoBox = mRoot.findViewById(R.id.playback_video_box);
         mList = mRoot.findViewById(R.id.playback_list);
         // El botón vive dentro del controlador de ExoPlayer: aparece y se esconde con los controles
@@ -243,6 +270,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mAdapter = new PlaybackListAdapter((int) (160 * getResources().getDisplayMetrics().density), new PlaybackListAdapter.Listener() {
             @Override
             public void onButton(int buttonId, int currentState) {
+                if (buttonId == R.id.action_channel) {
+                    ChannelOpener.open(getContext(), mVideo, PlaybackFragment.this::leaveForChannel);
+                    return;
+                }
                 mPlaybackPresenter.onButtonClicked(buttonId, currentState);
             }
 
@@ -258,6 +289,11 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             @Override
             public void onVideoLongClicked(Video video) {
                 mPlaybackPresenter.onSuggestionItemLongClicked(video);
+            }
+
+            @Override
+            public void onCommentsClicked() {
+                openComments();
             }
 
             @Override
@@ -289,12 +325,68 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             updateChatSheet();
         });
 
+        mCommentsSheet = mRoot.findViewById(R.id.comments_sheet);
+        mCommentsHome = (ViewGroup) mCommentsSheet.getParent();
+        // En horizontal el panel va a la derecha: respeta recortes y barras igual que los controles
+        ViewCompat.setOnApplyWindowInsetsListener(mCommentsSheet, (v, insets) -> {
+            if (isLandscape()) {
+                Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                v.setPadding(0, bars.top, bars.right, bars.bottom);
+            } else {
+                v.setPadding(0, 0, 0, 0);
+            }
+            return insets;
+        });
+        mCommentsList = mRoot.findViewById(R.id.comments_list);
+        mCommentsAdapter = new CommentsAdapter(mRoot.findViewById(R.id.comments_status));
+        mCommentsList.setLayoutManager(new LinearLayoutManager(activity));
+        mCommentsList.setAdapter(mCommentsAdapter);
+        mCommentsList.setItemAnimator(null);
+        mCommentsAdapter.setLoadMore(last -> loadCommentsPage(last.getNextCommentsKey()));
+        mRoot.findViewById(R.id.comments_close).setOnClickListener(v -> closeComments());
+
+        mMoreSheet = mRoot.findViewById(R.id.more_videos_sheet);
+        // Mismo trato de recortes y barras que el panel de comentarios en horizontal
+        ViewCompat.setOnApplyWindowInsetsListener(mMoreSheet, (v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(0, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
+        mMoreList = mRoot.findViewById(R.id.more_videos_list);
+        mMoreAdapter = mAdapter.new VideosAdapter(video -> {
+            closeMore();
+            openSuggestion(video);
+        });
+        mMoreList.setLayoutManager(new LinearLayoutManager(activity));
+        mMoreList.setAdapter(mMoreAdapter);
+        mMoreList.setItemAnimator(null);
+        mRoot.findViewById(R.id.more_videos_close).setOnClickListener(v -> closeMore());
+
         mFullscreenButton.setOnClickListener(v -> toggleFullscreen());
         // Barra superior: salir (igual que atrás), CC y ajustes. Viven en el controlador, así que se esconden con él
         // y en Shorts / pantalla de música (controlador apagado) no aparecen
         mPlayerView.findViewById(R.id.playback_close).setOnClickListener(v -> handleBack());
+        mTitleBox = mPlayerView.findViewById(R.id.playback_title_box);
+        mTitleText = mPlayerView.findViewById(R.id.playback_title);
+        mActionsRow = mPlayerView.findViewById(R.id.playback_actions_row);
+        mMoreButton = mPlayerView.findViewById(R.id.playback_more_videos);
+        mMoreThumb = mPlayerView.findViewById(R.id.playback_more_videos_thumb);
+        mMoreButton.setOnClickListener(v -> openMore());
+        mActLike = mPlayerView.findViewById(R.id.playback_act_like);
+        mActDislike = mPlayerView.findViewById(R.id.playback_act_dislike);
+        mActComments = mPlayerView.findViewById(R.id.playback_act_comments);
+        mActLike.setOnClickListener(v -> mPlaybackPresenter.onButtonClicked(R.id.action_thumbs_up, mAdapter.getButtonState(R.id.action_thumbs_up)));
+        mActDislike.setOnClickListener(v -> mPlaybackPresenter.onButtonClicked(R.id.action_thumbs_down, mAdapter.getButtonState(R.id.action_thumbs_down)));
+        mActComments.setOnClickListener(v -> openComments());
+        mPlayerView.findViewById(R.id.playback_act_save).setOnClickListener(v -> mPlaybackPresenter.onButtonClicked(R.id.action_playlist_add, PlayerUI.BUTTON_OFF));
+        mPlayerView.findViewById(R.id.playback_act_share).setOnClickListener(v -> mPlaybackPresenter.onButtonClicked(R.id.action_share, PlayerUI.BUTTON_OFF));
+        // «⋯»: hoja inferior móvil (en español) con lo que sirve en el celular; el menú TV cubre toda la pantalla
+        mPlayerView.findViewById(R.id.playback_act_more).setOnClickListener(v -> showMoreSheet());
+        mChannelText = mPlayerView.findViewById(R.id.playback_channel);
         mCcButton = mPlayerView.findViewById(R.id.playback_cc);
         mCcButton.setOnClickListener(v -> toggleSubtitles());
+        mAutoplayButton = mPlayerView.findViewById(R.id.playback_autoplay);
+        mAutoplayButton.setOnClickListener(v -> toggleAutoplay());
         mPlayerView.findViewById(R.id.playback_settings).setOnClickListener(v -> new PlayerSettingsSheet(this, this::refreshCcButton).show());
         mShorts = new ShortsController(this, (ViewGroup) mRoot, mPlayerView, mVideoBox, mList, mFullscreenButton);
         setupDoubleTapSeek(activity);
@@ -384,6 +476,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     public void onDestroy() {
         super.onDestroy();
         mDestroyed = true;
+        RxHelper.disposeActions(mCommentsAction);
         MiniPlayerView.setCovered(false);
         if (mVelocity != null) {
             mVelocity.recycle();
@@ -598,15 +691,107 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
      */
     private void applyLayoutForOrientation(boolean landscape) {
         if (mShorts != null && mShorts.isActive()) {
+            if (mTitleBox != null) {
+                mTitleBox.setVisibility(View.GONE);
+            }
+            if (mActionsRow != null) {
+                mActionsRow.setVisibility(View.GONE);
+                liftBottomControls(false);
+            }
+            updateMoreButton();
+            updateAutoplayButton();
             mShorts.applyLayout(); // modo Shorts: siempre a pantalla completa
             return;
         }
+        if (mTitleBox != null) {
+            mTitleBox.setVisibility(landscape ? View.VISIBLE : View.GONE);
+        }
+        if (mActionsRow != null) {
+            mActionsRow.setVisibility(landscape ? View.VISIBLE : View.GONE);
+            liftBottomControls(landscape);
+        }
+        updateFullscreenTitle();
+        updateMoreButton();
         mList.setVisibility(landscape ? View.GONE : View.VISIBLE);
         mVideoBox.setRatioEnabled(!landscape);
         ViewGroup.LayoutParams params = mVideoBox.getLayoutParams();
         params.height = landscape ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT;
         mVideoBox.setLayoutParams(params);
         mFullscreenButton.setImageResource(landscape ? R.drawable.ic_fullscreen_exit : R.drawable.ic_fullscreen);
+    }
+
+    /** Título y canal de la barra superior en pantalla completa; solo setText si cambió (no corre por cuadro). */
+    private void updateFullscreenTitle() {
+        if (mTitleText == null || mChannelText == null) {
+            return;
+        }
+        String title = mTitle != null ? mTitle : (mVideo != null ? mVideo.getTitle() : null);
+        String channel = mVideo != null ? mVideo.getAuthor() : null;
+        if (!TextUtils.equals(mTitleText.getText(), title == null ? "" : title)) {
+            mTitleText.setText(title);
+        }
+        if (!TextUtils.equals(mChannelText.getText(), channel == null ? "" : channel)) {
+            mChannelText.setText(channel);
+        }
+        updateFullscreenActions();
+    }
+
+    /** En horizontal el tiempo, la barra y fullscreen suben para dejar la fila de íconos debajo de la barra (solo translationY, sin relayout). */
+    private void liftBottomControls(boolean lift) {
+        float dy = lift ? -62 * getResources().getDisplayMetrics().density : 0f;
+        mPlayerView.findViewById(R.id.playback_time_box).setTranslationY(dy);
+        mPlayerView.findViewById(com.google.android.exoplayer2.ui.R.id.exo_progress).setTranslationY(dy);
+        mFullscreenButton.setTranslationY(dy);
+    }
+
+    /** Estado de la fila de íconos: comentarios ocultos en vivos/próximos; me gusta / no me gusta rellenos si están activos. */
+    private void updateFullscreenActions() {
+        if (!isAdded()) {
+            return; // toques repetidos: onNewVideo puede llegar con el fragmento ya desprendido
+        }
+        updateAutoplayButton();
+        if (mActionsRow == null) {
+            return;
+        }
+        boolean comments = mVideo != null && !mVideo.isLive && !mVideo.isUpcoming;
+        mActComments.setVisibility(comments ? View.VISIBLE : View.GONE);
+        boolean like = mAdapter.getButtonState(R.id.action_thumbs_up) == PlayerUI.BUTTON_ON;
+        boolean dislike = mAdapter.getButtonState(R.id.action_thumbs_down) == PlayerUI.BUTTON_ON;
+        if (like != mActLikeOn || mActLike.getDrawable() == null || mActLike.getTag() == null) {
+            mActLikeOn = like;
+            mActLike.setTag(Boolean.TRUE);
+            mActLike.setImageResource(like ? R.drawable.ic_thumb_up : R.drawable.ic_thumb_up_outline);
+        }
+        if (dislike != mActDislikeOn || mActDislike.getTag() == null) {
+            mActDislikeOn = dislike;
+            mActDislike.setTag(Boolean.TRUE);
+            mActDislike.setImageResource(dislike ? R.drawable.ic_thumb_up : R.drawable.ic_thumb_up_outline);
+        }
+    }
+
+    /**
+     * Interruptor de reproducción automática: en horizontal y vertical, donde el ajuste aplica (ver stopAfterVideo: no en
+     * Shorts ni Música). Se refresca al cambiar de video, de orientación o al mostrar los controles; nunca por cuadro.
+     */
+    private void updateAutoplayButton() {
+        if (mAutoplayButton == null || !isAdded()) {
+            return;
+        }
+        boolean show = mVideo != null && !mMusicSession && !mVideo.isShorts && !mVideo.belongsToMusic()
+                && (mShorts == null || !mShorts.isActive());
+        mAutoplayButton.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            // Se relee el ajuste por si se cambió en Ajustes
+            mAutoplayButton.setImageResource(MobileSettings.isAutoplayEnabled(requireContext())
+                    ? R.drawable.ic_autoplay_on : R.drawable.ic_autoplay_off);
+        }
+    }
+
+    private void toggleAutoplay() {
+        boolean on = !MobileSettings.isAutoplayEnabled(requireContext());
+        MobileSettings.setAutoplayEnabled(requireContext(), on);
+        updateAutoplayButton();
+        Toast.makeText(requireContext(), on ? R.string.player_autoplay_on : R.string.player_autoplay_off, Toast.LENGTH_SHORT).show();
     }
 
     /** Lo llama ShortsController al salir del modo Shorts. */
@@ -618,10 +803,201 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
      * La hoja se ve solo con receptor, en vertical, sin Shorts y si el usuario no la cerró.
      * En horizontal se oculta y al volver a vertical reaparece (mChatClosedByUser no cambia).
      */
+    /**
+     * Deja libre la pantalla para la lista del canal, que vive en MainActivity debajo de esta capa. Música baja al mini
+     * reproductor y sigue sonando; un video se cierra (no hay mini reproductor de video). Si estaba en horizontal, vuelve a vertical.
+     */
+    private void leaveForChannel() {
+        if (isLandscape()) {
+            exitFullscreen();
+        }
+        if (mMusicSession && mPlayer != null) {
+            hideToMiniBar();
+        } else {
+            finishReally();
+        }
+    }
+
+    /** Hoja del «⋯»: ir al canal, (des)suscribirse y, si el video lo permite, «No me interesa». */
+    private void showMoreSheet() {
+        final Video video = mVideo;
+        if (video == null || getContext() == null) {
+            return;
+        }
+        final Context c = getContext();
+        final int subState = mAdapter.getButtonState(R.id.action_subscribe);
+        final ListMenuSheet sheet = new ListMenuSheet().compact()
+                .add(R.drawable.ic_account, c.getString(R.string.mobile_menu_go_channel),
+                        () -> ChannelOpener.open(c, video, this::leaveForChannel))
+                .add(subState == PlayerUI.BUTTON_ON ? R.drawable.ic_check : R.drawable.ic_accounts_plus,
+                        c.getString(subState == PlayerUI.BUTTON_ON ? R.string.mobile_menu_unsubscribe : R.string.shorts_subscribe),
+                        () -> mPlaybackPresenter.onButtonClicked(R.id.action_subscribe, subState));
+        if (SongMenuSheet.isSigned() && SongMenuSheet.canMarkNotInterested(video)) {
+            sheet.add(R.drawable.ic_block, c.getString(R.string.mobile_menu_not_interested),
+                    () -> SongMenuSheet.markNotInterested(c, video));
+        }
+        sheet.show(c, video.getTitle(), video.getAuthor(), video.getCardImageUrl());
+    }
+
+    /**
+     * Botón «Más videos»: solo en horizontal normal y con algo que mostrar (siguiente video o, si no, la primera sugerencia).
+     * La miniatura se pide a Glide solo si cambió la URL; no corre por cuadro ni al aparecer los controles.
+     */
+    private void updateMoreButton() {
+        if (mMoreButton == null || !isAdded()) {
+            return;
+        }
+        Video v = mNextVideo != null ? mNextVideo : mAdapter.getFirstSuggestion();
+        boolean show = v != null && isLandscape() && !(mShorts != null && mShorts.isActive());
+        int vis = show ? View.VISIBLE : View.GONE;
+        if (mMoreButton.getVisibility() != vis) {
+            mMoreButton.setVisibility(vis);
+        }
+        String url = show ? v.getCardImageUrl() : null;
+        if (!TextUtils.equals(url, mMoreThumbUrl)) {
+            mMoreThumbUrl = url;
+            if (url != null) {
+                Glide.with(mMoreThumb).load(url).override(144, 81).centerCrop().diskCacheStrategy(DiskCacheStrategy.ALL).into(mMoreThumb);
+            } else {
+                Glide.with(mMoreThumb).clear(mMoreThumb);
+            }
+        }
+    }
+
+    private void openMore() {
+        if (mMoreOpen) {
+            return;
+        }
+        closeComments(); // un solo panel a la vez
+        mMoreOpen = true;
+        mMoreAdapter.sync();
+        updateMoreSheet();
+    }
+
+    private void closeMore() {
+        if (!mMoreOpen) {
+            return;
+        }
+        mMoreOpen = false;
+        mMoreAdapter.clear();
+        updateMoreSheet();
+    }
+
+    /** Panel a la derecha (mismo ancho que comentarios) y el video se achica; al salir de horizontal o entrar a Shorts se cierra. */
+    private void updateMoreSheet() {
+        if (mMoreOpen && (!isLandscape() || (mShorts != null && mShorts.isActive()))) {
+            mMoreOpen = false;
+            mMoreAdapter.clear();
+        }
+        if (mMoreOpen) {
+            int w = sideWidthPx();
+            ViewGroup.LayoutParams lp = mMoreSheet.getLayoutParams();
+            if (lp.width != w) {
+                lp.width = w;
+                mMoreSheet.setLayoutParams(lp);
+            }
+            mMoreSheet.requestApplyInsets();
+        }
+        mMoreSheet.setVisibility(mMoreOpen ? View.VISIBLE : View.GONE);
+        applySideMargin();
+    }
+
+    private int sideWidthPx() {
+        // screenWidthDp sí está al día al girar (widthPixels todavía trae el valor de vertical)
+        return (int) (Math.min(getResources().getConfiguration().screenWidthDp * 0.4f, 380f) * getResources().getDisplayMetrics().density);
+    }
+
+    /** El video deja libre la columna lateral mientras haya un panel (comentarios o más videos) abierto en horizontal. */
+    private void applySideMargin() {
+        boolean side = isLandscape() && !(mShorts != null && mShorts.isActive()) && (mCommentsOpen || mMoreOpen);
+        int margin = side ? sideWidthPx() : 0;
+        ViewGroup.MarginLayoutParams videoLp = (ViewGroup.MarginLayoutParams) mVideoBox.getLayoutParams();
+        if (videoLp.rightMargin != margin) {
+            videoLp.rightMargin = margin;
+            mVideoBox.setLayoutParams(videoLp);
+        }
+    }
+
+    /** Abre el panel y carga los comentarios del video actual (metadata para la clave, luego la primera tanda). */
+    private void openComments() {
+        Video video = mVideo;
+        if (video == null || video.videoId == null || video.isLive || video.isUpcoming || mCommentsOpen) {
+            return;
+        }
+
+        closeMore(); // un solo panel a la vez
+        mCommentsOpen = true;
+        mCommentsAdapter.reset();
+        updateCommentsSheet();
+
+        RxHelper.disposeActions(mCommentsAction);
+        Observable<MediaItemMetadata> metadata = video.mediaItem != null
+                ? YouTubeMediaItemService.instance().getMetadataObserve(video.mediaItem)
+                : YouTubeMediaItemService.instance().getMetadataObserve(video.videoId, video.getPlaylistId(), video.playlistIndex, video.playlistParams);
+        mCommentsAction = metadata.subscribe(
+                m -> {
+                    if (mCommentsOpen && m.getCommentsKey() != null) {
+                        loadCommentsPage(m.getCommentsKey());
+                    } else {
+                        mCommentsList.post(() -> mCommentsAdapter.addGroup(null)); // comentarios desactivados
+                    }
+                },
+                error -> mCommentsList.post(() -> mCommentsAdapter.addGroup(null)));
+    }
+
+    private void loadCommentsPage(String key) {
+        RxHelper.disposeActions(mCommentsAction);
+        mCommentsAction = YouTubeServiceManager.instance().getCommentsService().getCommentsObserve(key).subscribe(
+                group -> mCommentsList.post(() -> mCommentsAdapter.addGroup(group)),
+                error -> mCommentsList.post(() -> mCommentsAdapter.addGroup(null)));
+    }
+
+    /** Cierra el panel y suelta la descarga y las filas; no toca el player. */
+    private void closeComments() {
+        if (!mCommentsOpen) {
+            return;
+        }
+        mCommentsOpen = false;
+        RxHelper.disposeActions(mCommentsAction);
+        mCommentsAdapter.reset();
+        updateCommentsSheet();
+    }
+
+    private void updateCommentsSheet() {
+        boolean show = mCommentsOpen && !(mShorts != null && mShorts.isActive());
+        boolean side = show && isLandscape();
+        // Horizontal: columna a la derecha (hija de la raíz) y el video se achica para no quedar debajo.
+        // Vertical: de vuelta en su sitio, sobre la lista. Solo se reubica si cambió, nunca por cuadro
+        ViewGroup want = side ? (ViewGroup) mRoot : mCommentsHome;
+        int sideWidth = 0;
+        if (side) {
+            sideWidth = sideWidthPx();
+        }
+        if (mCommentsSheet.getParent() != want || (side && mCommentsSheet.getLayoutParams().width != sideWidth)) {
+            if (mCommentsSheet.getParent() != null) {
+                ((ViewGroup) mCommentsSheet.getParent()).removeView(mCommentsSheet);
+            }
+            if (side) {
+                mCommentsSheet.setBackgroundColor(0xFF212121);
+                want.addView(mCommentsSheet, new FrameLayout.LayoutParams(sideWidth, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+            } else {
+                mCommentsSheet.setBackgroundResource(R.drawable.bg_chat_sheet);
+                want.addView(mCommentsSheet, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            mCommentsSheet.requestApplyInsets();
+        }
+        mCommentsSheet.setVisibility(show ? View.VISIBLE : View.GONE);
+        applySideMargin();
+    }
+
     private void updateChatSheet() {
         boolean show = mChatReceiver != null && !mChatClosedByUser && !isLandscape() && !(mShorts != null && mShorts.isActive());
         mChatSheet.setVisibility(show ? View.VISIBLE : View.GONE);
         mAdapter.setChatSheetShown(show);
+        updateCommentsSheet(); // mismas condiciones de pantalla que el chat
+        if (mMoreSheet != null) {
+            updateMoreSheet(); // al girar a vertical se cierra
+        }
     }
 
     /**
@@ -1232,6 +1608,16 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private boolean mModeAvailable;
     private SongController mSong;
     private String mTitle;
+    private View mTitleBox;
+    // Fila de íconos de pantalla completa (me gusta, no me gusta, comentarios, guardar, compartir, más)
+    private View mActionsRow;
+    private ImageButton mActLike;
+    private ImageButton mActDislike;
+    private View mActComments;
+    private boolean mActLikeOn;
+    private boolean mActDislikeOn;
+    private TextView mTitleText;
+    private TextView mChannelText;
 
     /** Solo horizontal, junto con los controles: en vertical el selector es el de la pantalla de música. */
     private void updateModeSwitchVisibility() {
@@ -1672,6 +2058,15 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
     /** Atrás (botón del sistema, la X de la barra superior o la pantalla Canción). */
     void handleBack() {
+        if (mMoreOpen) {
+            closeMore();
+            return;
+        }
+        if (mCommentsOpen) {
+            closeComments();
+            return;
+        }
+
         // Con la hoja de Siguientes abierta, atrás solo la cierra
         if (mSong != null && mSong.handleBack()) {
             return;
@@ -2184,12 +2579,20 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mAdapter.updateSuggestions(group);
         if (group != null && group.getAction() != VideoGroup.ACTION_SYNC) {
             mergeSongList(group);
+            if (mMoreOpen) {
+                mMoreAdapter.sync(); // sin continuación en la lista vertical: solo lo ya cargado
+            }
+            updateMoreButton();
         }
     }
 
     @Override
     public void removeSuggestions(VideoGroup group) {
         mAdapter.removeSuggestions(group);
+        if (mMoreOpen) {
+            mMoreAdapter.sync();
+        }
+        updateMoreButton();
     }
 
     @Override
@@ -2224,6 +2627,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     @Override
     public void clearSuggestions() {
         mAdapter.clearSuggestions();
+        if (mMoreOpen) {
+            mMoreAdapter.sync();
+        }
+        updateMoreButton();
     }
 
     @Override
@@ -2278,6 +2685,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             updateCcButton(buttonState == PlayerUI.BUTTON_ON);
         }
         mAdapter.setButtonState(buttonId, buttonState);
+        if (buttonId == R.id.action_thumbs_up || buttonId == R.id.action_thumbs_down) {
+            updateFullscreenActions();
+        }
         mShorts.onStateChanged(null);
         if (mSong != null) {
             mSong.updateThumbs();
@@ -2296,6 +2706,8 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
     @Override
     public void setNextTitle(Video nextVideo) {
+        mNextVideo = nextVideo;
+        updateMoreButton();
     }
 
     @Override
@@ -2313,6 +2725,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     @Override
     public void setTitle(String title) {
         mTitle = title;
+        updateFullscreenTitle();
         mAdapter.setTitle(title);
         if (mSong != null) {
             mSong.updateInfo();
@@ -2373,6 +2786,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         if (!sameVideo) {
             mLiveStartDone = false;
         }
+        updateFullscreenTitle();
         if (sOriginFresh) {
             // Apertura nueva desde Browse (también si la activity ya estaba viva): decide la sesión de nuevo
             mMusicSession = sOpenedFromMusic;
@@ -2417,6 +2831,11 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         // Última canción de Música: al volver a la sección (aunque la app se haya cerrado) el mini reproductor la ofrece
         if (!sameVideo && mMusicSession && item != null && item.videoId != null && !item.isLive && getContext() != null) {
             MobileSettings.setLastMusicSong(getContext(), item.toString());
+        }
+        if (!sameVideo) {
+            closeComments(); // los comentarios eran del video anterior
+            closeMore();
+            mNextVideo = null; // el siguiente llega después con setNextTitle
         }
         mAdapter.setVideo(item);
         mShorts.onVideo(item);

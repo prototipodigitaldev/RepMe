@@ -37,6 +37,8 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         void onVideoLongClicked(Video video);
 
         void onChatClicked();
+
+        void onCommentsClicked();
     }
 
     private static final int TYPE_INFO = 0;
@@ -299,6 +301,71 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         rebuild();
     }
 
+    /** Primer video sugerido visible (el que la lista muestra bajo «A continuación»), o null. */
+    Video getFirstSuggestion() {
+        for (Object row : mRows) {
+            if (row instanceof Video) {
+                return (Video) row;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Adaptador del panel «Más videos» (horizontal): las mismas tarjetas de la lista vertical, sin la fila de info ni
+     * los encabezados. Es una foto de las filas; sync() la rehace cuando llegan sugerencias y el panel está abierto.
+     */
+    class VideosAdapter extends RecyclerView.Adapter<VideoHolder> {
+        private final List<Video> mItems = new ArrayList<>();
+        private final androidx.core.util.Consumer<Video> mOnClick;
+
+        VideosAdapter(androidx.core.util.Consumer<Video> onClick) {
+            mOnClick = onClick;
+        }
+
+        void sync() {
+            mItems.clear();
+            for (Object row : mRows) {
+                if (row instanceof Video) {
+                    mItems.add((Video) row);
+                }
+            }
+            notifyDataSetChanged();
+        }
+
+        void clear() {
+            if (!mItems.isEmpty()) {
+                mItems.clear();
+                notifyDataSetChanged();
+            }
+        }
+
+        @NonNull
+        @Override
+        public VideoHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            return new VideoHolder(LayoutInflater.from(parent.getContext()).inflate(R.layout.item_video_row, parent, false));
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull VideoHolder holder, int position) {
+            Video video = mItems.get(position);
+            holder.bind(video);
+            // bind() apunta al listener de la lista vertical; aquí el toque abre el video y cierra el panel
+            holder.itemView.setOnClickListener(v -> mOnClick.accept(video));
+        }
+
+        @Override
+        public void onViewRecycled(@NonNull VideoHolder holder) {
+            Glide.with(holder.thumb).clear(holder.thumb);
+        }
+
+        @Override
+        public int getItemCount() {
+            return mItems.size();
+        }
+    }
+
     private Section findSection(int id) {
         for (Section section : mSections) {
             if (section.id == id) {
@@ -479,6 +546,7 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         final TextView subscribe;
         final View chaptersBox;
         final View chatRow;
+        final View commentsButton;
 
         InfoHolder(View view) {
             super(view);
@@ -499,6 +567,8 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             subscribe = view.findViewById(R.id.info_subscribe);
             chaptersBox = view.findViewById(R.id.info_chapters_box);
             chatRow = view.findViewById(R.id.info_chat_row);
+            commentsButton = view.findViewById(R.id.info_action_comments);
+            commentsButton.setOnClickListener(v -> mListener.onCommentsClicked());
             view.findViewById(R.id.info_action_chat).setOnClickListener(v -> mListener.onChatClicked());
 
             RecyclerView chapters = view.findViewById(R.id.info_chapters);
@@ -510,7 +580,6 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             view.findViewById(R.id.info_dislike).setOnClickListener(v -> mListener.onButton(R.id.action_thumbs_down, mDislikeState));
             subscribe.setOnClickListener(v -> mListener.onButton(R.id.action_subscribe, mSubscribeState));
             channel.setOnClickListener(v -> mListener.onButton(R.id.action_channel, PlayerUI.BUTTON_OFF));
-            view.findViewById(R.id.info_action_channel).setOnClickListener(v -> mListener.onButton(R.id.action_channel, PlayerUI.BUTTON_OFF));
             view.findViewById(R.id.info_action_share).setOnClickListener(v -> mListener.onButton(R.id.action_share, PlayerUI.BUTTON_OFF));
             view.findViewById(R.id.info_action_save).setOnClickListener(v -> mListener.onButton(R.id.action_playlist_add, PlayerUI.BUTTON_OFF));
             titleRow.setOnClickListener(v -> {
@@ -559,6 +628,8 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             subscribe.setVisibility(hasAuthor ? View.VISIBLE : View.INVISIBLE);
 
             chaptersBox.setVisibility(mChapters.isEmpty() ? View.GONE : View.VISIBLE);
+            // Los vivos y próximos no tienen comentarios (en vivo ya está el chat)
+            commentsButton.setVisibility(mVideo != null && (mVideo.isLive || mVideo.isUpcoming) ? View.GONE : View.VISIBLE);
             chatRow.setVisibility(mChatAvailable && !mChatSheetShown ? View.VISIBLE : View.GONE);
         }
 

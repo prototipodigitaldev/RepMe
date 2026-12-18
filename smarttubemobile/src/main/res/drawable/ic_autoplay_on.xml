@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Interruptor de reproducción automática encendido: pista blanca semitransparente, pulgar a la derecha con ▶ -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp" android:height="24dp"
+    android:viewportWidth="36" android:viewportHeight="24">
+    <path android:fillColor="#99FFFFFF" android:pathData="M5,5h26a7,7 0 0 1 0,14h-26a7,7 0 0 1 0,-14z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M16,12a9,9 0 1,0 18,0a9,9 0 1,0 -18,0"/>
+    <path android:fillColor="#202020" android:pathData="M22.5,8.5v7l6,-3.5z"/>
+</vector>

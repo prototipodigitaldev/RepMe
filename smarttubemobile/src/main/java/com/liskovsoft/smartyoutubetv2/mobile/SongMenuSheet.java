@@ -198,14 +198,18 @@ final class SongMenuSheet {
     // ---- Acciones ----
 
     /** «No me interesa» necesita el token de feedback que YouTube manda con la canción (solo en algunos listados). */
-    private static boolean canMarkNotInterested(Video v) {
+    static boolean canMarkNotInterested(Video v) {
         MediaItem item = v.mediaItem;
         return item != null && (item.getFeedbackToken() != null || item.getFeedbackEndpoint() != null);
     }
 
     private void markNotInterested() {
-        final Context c = mContext;
-        final MediaItem item = mVideo.mediaItem;
+        markNotInterested(mContext, mVideo);
+    }
+
+    /** Versión estática para reusarla desde el reproductor (⋯ de pantalla completa). */
+    static void markNotInterested(Context c, Video video) {
+        final MediaItem item = video.mediaItem;
         if (item == null) {
             return;
         }

@@ -81,6 +81,39 @@
         android:padding="12dp"
         android:src="@drawable/ic_chevron_down" />
 
+    <!-- Título y canal junto al chevron: solo en horizontal (lo decide PlaybackFragment); margen derecho para no pisar CC/ajustes -->
+    <LinearLayout
+        android:id="@+id/playback_title_box"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="52dp"
+        android:layout_marginEnd="104dp"
+        android:layout_marginTop="8dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/playback_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/playback_channel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="#BBBBBB"
+            android:textSize="13sp" />
+    </LinearLayout>
+
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -90,27 +123,149 @@
         android:orientation="horizontal">
 
         <ImageButton
+            android:id="@+id/playback_autoplay"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@null"
+            android:contentDescription="@string/player_autoplay"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_autoplay_on"
+            android:visibility="gone" />
+
+        <ImageButton
             android:id="@+id/playback_cc"
+            android:scaleType="fitCenter"
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="@null"
             android:alpha="0.55"
             android:contentDescription="@string/player_cc"
-            android:padding="12dp"
+            android:padding="6dp"
             android:src="@drawable/ic_cc" />
 
         <ImageButton
             android:id="@+id/playback_settings"
+            android:scaleType="fitCenter"
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="@null"
             android:contentDescription="@string/player_settings"
-            android:padding="12dp"
+            android:padding="6dp"
             android:src="@drawable/ic_settings" />
+    </LinearLayout>
+
+    <!-- Fila de acciones en pantalla completa (solo íconos), debajo de la barra de progreso (el tiempo, la barra y fullscreen suben con translationY en horizontal); PlaybackFragment la muestra solo en horizontal normal -->
+    <LinearLayout
+        android:id="@+id/playback_actions_row"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="16dp"
+        android:layout_marginBottom="18dp"
+        android:background="@drawable/bg_actions_pill"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/playback_act_like"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@null"
+            android:contentDescription="Me gusta"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_thumb_up_outline" />
+        <ImageButton
+            android:id="@+id/playback_act_dislike"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@null"
+            android:contentDescription="No me gusta"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:rotation="180"
+            android:src="@drawable/ic_thumb_up_outline" />
+        <ImageButton
+            android:id="@+id/playback_act_comments"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@null"
+            android:contentDescription="Comentarios"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_comments" />
+        <ImageButton
+            android:id="@+id/playback_act_save"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@null"
+            android:contentDescription="Guardar"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_playlist_add" />
+        <ImageButton
+            android:id="@+id/playback_act_share"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@null"
+            android:contentDescription="Compartir"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_share" />
+        <ImageButton
+            android:id="@+id/playback_act_more"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@null"
+            android:contentDescription="Más"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:tint="#FFFFFF"
+            android:src="@drawable/ic_more_vert" />
+    </LinearLayout>
+
+    <!-- «Más videos» en pantalla completa: abajo a la derecha, misma altura que la fila de íconos, con la miniatura del siguiente video; PlaybackFragment la muestra solo en horizontal normal -->
+    <LinearLayout
+        android:id="@+id/playback_more_videos"
+        android:layout_width="wrap_content"
+        android:layout_height="44dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="18dp"
+        android:background="@drawable/bg_actions_pill"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="14dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/playback_more_videos_thumb"
+            android:layout_width="48dp"
+            android:layout_height="27dp"
+            android:background="@drawable/bg_thumb_round"
+            android:clipToOutline="true"
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:includeFontPadding="false"
+            android:text="@string/more_videos_title"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
     </LinearLayout>
 
     <!-- «0:23 / 22:34» abajo a la izquierda -->
     <LinearLayout
+        android:id="@+id/playback_time_box"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
@@ -146,6 +301,7 @@
 
     <ImageButton
         android:id="@+id/playback_fullscreen"
+        android:scaleType="fitCenter"
         android:layout_width="52dp"
         android:layout_height="52dp"
         android:layout_gravity="bottom|end"
@@ -153,7 +309,7 @@
         android:layout_marginBottom="30dp"
         android:background="@null"
         android:contentDescription="Pantalla completa"
-        android:padding="10dp"
+        android:padding="2dp"
         android:src="@drawable/ic_fullscreen" />
 
     <!-- Barra roja en el borde inferior, con fondo gris translúcido -->

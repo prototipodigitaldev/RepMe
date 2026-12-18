@@ -23,6 +23,13 @@ import java.util.List;
  */
 final class ListMenuSheet {
     private final List<Object[]> mItems = new ArrayList<>();
+    private boolean mCompact;
+
+    /** Versión chica: 360dp de ancho, cabecera con miniatura de 36dp y filas de 48dp (menú ⋯ del reproductor). */
+    ListMenuSheet compact() {
+        mCompact = true;
+        return this;
+    }
 
     /** Agrega una opción; action corre después de cerrar la hoja. */
     ListMenuSheet add(@DrawableRes int icon, CharSequence text, Runnable action) {
@@ -40,15 +47,15 @@ final class ListMenuSheet {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(MusicSheet.dp(c, 20), MusicSheet.dp(c, 4), MusicSheet.dp(c, 20), MusicSheet.dp(c, 12));
-        head.addView(MusicSheet.cover(c, coverUrl, 48, 6));
+        head.addView(MusicSheet.cover(c, coverUrl, mCompact ? 36 : 48, 6));
         LinearLayout texts = new LinearLayout(c);
         texts.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tp.setMarginStart(MusicSheet.dp(c, 14));
+        tp.setMarginStart(MusicSheet.dp(c, mCompact ? 12 : 14));
         head.addView(texts, tp);
-        texts.addView(line(c, title, Color.WHITE, 16, true));
+        texts.addView(line(c, title, Color.WHITE, mCompact ? 14 : 16, true));
         if (!TextUtils.isEmpty(subtitle)) {
-            texts.addView(line(c, subtitle, 0xFFAAAAAA, 13, false));
+            texts.addView(line(c, subtitle, 0xFFAAAAAA, mCompact ? 12 : 13, false));
         }
         root.addView(head);
         root.addView(SongMenuSheet.divider(c));
@@ -60,7 +67,7 @@ final class ListMenuSheet {
             rows.addView(MusicSheet.row(c, (Integer) item[0], (CharSequence) item[1], () -> {
                 sheet.dismiss();
                 action.run();
-            }));
+            }, mCompact ? 48 : 56, mCompact ? 15 : 16));
         }
         ScrollView scroll = new ScrollView(c);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -68,6 +75,14 @@ final class ListMenuSheet {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.setPadding(0, 0, 0, MusicSheet.dp(c, 8));
 
+        if (mCompact) {
+            sheet.setPopup(360, 16);
+            // Tope de alto: 60 % de la pantalla; lo que no quepa se desplaza
+            int max = Math.round(c.getResources().getDisplayMetrics().heightPixels * 0.6f) - MusicSheet.dp(c, 100);
+            if (MusicSheet.dp(c, 48) * mItems.size() > max) {
+                scroll.getLayoutParams().height = Math.max(max, MusicSheet.dp(c, 48));
+            }
+        }
         sheet.setBody(root, scroll);
         sheet.show();
     }

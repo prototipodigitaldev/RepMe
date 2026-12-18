@@ -133,7 +133,7 @@
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/info_action_channel"
+            android:id="@+id/info_action_comments"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -149,13 +149,13 @@
                 android:layout_width="24dp"
                 android:layout_height="24dp"
                 android:importantForAccessibility="no"
-                android:src="@drawable/ic_channel" />
+                android:src="@drawable/ic_comments" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Canal"
+                android:text="Comentarios"
                 android:textColor="#CCCCCC"
                 android:maxLines="1"
                 android:textSize="11sp"
@@ -286,6 +286,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackground"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
