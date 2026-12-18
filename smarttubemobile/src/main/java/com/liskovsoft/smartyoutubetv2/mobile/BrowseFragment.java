@@ -167,6 +167,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
     // Seleccionado: rojo de la marca (R.color.nav_selected); no seleccionado: gris
     private static final int NAV_TEXT_DIM = 0xFFAAAAAA;
     private final List<BrowseSection> mBarSections = new ArrayList<>();
+    private float mBarDensity; // densidad con la que se armaron los ítems de la barra inferior
     private final List<BrowseSection> mDrawerSections = new ArrayList<>();
     private boolean mNavRebuildPosted;
     private RecyclerView mVideoList;
@@ -478,6 +479,12 @@ public class BrowseFragment extends Fragment implements BrowseView {
     @Override
     public void onResume() {
         super.onResume();
+
+        // Si la barra se armó en segundo plano con otra densidad (p. ej. tras iniciar sesión con la hoja de Chrome encima,
+        // MotherActivity aún no había vuelto a imponer la suya), se rearma con la actual
+        if (mBottomBar != null && mBarDensity != 0f && mBarDensity != getResources().getDisplayMetrics().density) {
+            rebuildNavigation();
+        }
 
         // Al volver del inicio de sesión o del diálogo de cuenta
         refreshAccount();
@@ -1074,6 +1081,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
         if (mAccountTab != null) {
             mBottomBar.addView(mAccountTab); // siempre la última; se reutiliza la vista
         }
+        mBarDensity = getResources().getDisplayMetrics().density;
 
         mDrawerAdapter.notifyDataSetChanged();
         updateBarSelection();
