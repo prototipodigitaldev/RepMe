@@ -103,6 +103,10 @@ public class BrowseFragment extends Fragment implements BrowseView {
         return mSelectedSectionId == MediaGroup.TYPE_MUSIC;
     }
     private int mSelectedSectionId = -1;
+    // Tocar «Shorts» abre directo un Short al azar: la bandera espera a que llegue el feed de la sección
+    private boolean mOpenRandomShortPending;
+    private String mLastRandomShortId;
+    private boolean mHomeAfterShort; // hay que volver a Inicio cuando se cierre el reproductor
     // Mini reproductor: en Música ofrece la última canción guardada
     private MiniPlayerView mMiniPlayer;
     // Última sección avisada al presenter con onSectionFocused. En el arranque el presenter llama a
@@ -1226,6 +1230,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
         }
 
         markSelectedSection(sectionId);
+        mOpenRandomShortPending = sectionId == MediaGroup.TYPE_SHORTS;
 
         if (mBrowsePresenter != null) {
             mLastFocusedSectionId = sectionId;
@@ -1749,11 +1754,73 @@ public class BrowseFragment extends Fragment implements BrowseView {
                 break;
         }
 
+        if (mOpenRandomShortPending && openRandomShort()) {
+            return;
+        }
+
         // Si la lista quedó con videos, el error anterior ya no corresponde
         if (!mVideos.isEmpty()) {
             hideError();
         }
         notifyVideos();
+    }
+
+    /** MainActivity avisa al cerrar o bajar el reproductor: si se entró por la pestaña Shorts, la selección vuelve a Inicio. */
+    void onPlayerClosed() {
+        if (mHomeAfterShort) {
+            mHomeAfterShort = false;
+            onSectionTapped(MediaGroup.TYPE_HOME);
+        }
+    }
+
+    /**
+     * Al tocar la pestaña Shorts: abre un Short al azar del feed recién cargado (ya viene personalizado por la cuenta),
+     * por el mismo camino que un toque en la cuadrícula, y deja la selección en Inicio para que «atrás» no caiga en
+     * la cuadrícula. Devuelve false si aún no hay Shorts (la bandera sigue y se reintenta con la siguiente tanda).
+     */
+    private boolean openRandomShort() {
+        if (mSelectedSectionId != MediaGroup.TYPE_SHORTS) {
+            mOpenRandomShortPending = false;
+            return false;
+        }
+        int count = 0;
+        for (int i = 0; i < mVideos.size(); i++) {
+            if (mVideos.get(i).isShorts) {
+                count++;
+            }
+        }
+        if (count == 0) {
+            return false;
+        }
+        // Sin repetir el último abierto si hay más de uno
+        Video pick = null;
+        for (int attempt = 0; attempt < 5 && pick == null; attempt++) {
+            int target = (int) (Math.random() * count);
+            for (int i = 0; i < mVideos.size(); i++) {
+                Video v = mVideos.get(i);
+                if (v.isShorts && target-- == 0) {
+                    if (count == 1 || !TextUtils.equals(v.videoId, mLastRandomShortId)) {
+                        pick = v;
+                    }
+                    break;
+                }
+            }
+        }
+        if (pick == null) {
+            for (int i = 0; i < mVideos.size(); i++) {
+                if (mVideos.get(i).isShorts) {
+                    pick = mVideos.get(i);
+                    break;
+                }
+            }
+        }
+        mOpenRandomShortPending = false;
+        mLastRandomShortId = pick.videoId;
+        onVideoClicked(pick);
+        // La selección vuelve a Inicio al cerrar el reproductor (onPlayerClosed): cambiar de sección ahora recargaría
+        // y vaciaría el grupo del que el reproductor saca el siguiente Short
+        mHomeAfterShort = true;
+        return true;
     }
 
     @Override
@@ -1793,6 +1860,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
         // Puede llegar desde cualquier hilo y antes de onCreateView (vistas null): se pasa al
         // hilo principal y se comprueba ahí. Si la vista aún no existe no hay dónde mostrarlo.
         new Handler(Looper.getMainLooper()).post(() -> {
+            mOpenRandomShortPending = false; // la carga falló: se muestra lo de siempre
             setRefreshing(false);
             // Sin esto quedaba en pantalla la lista de la pestaña anterior, como si fuera la actual
             mVideos.clear();

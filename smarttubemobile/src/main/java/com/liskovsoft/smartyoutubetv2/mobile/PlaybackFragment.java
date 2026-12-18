@@ -864,6 +864,11 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         }
     }
 
+    /** Siguiente video (o la primera sugerencia): lo usa el modo Shorts para mostrar su miniatura al arrastrar. */
+    Video getNextVideoOrFirstSuggestion() {
+        return mNextVideo != null ? mNextVideo : mAdapter.getFirstSuggestion();
+    }
+
     private void openMore() {
         if (mMoreOpen) {
             return;
@@ -2493,7 +2498,24 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mPlayer = mPlayerInitializer.createPlayer(requireContext(), renderersFactory, trackSelector);
         mExoPlayerController.setPlayer(mPlayer);
         mPlayerView.setPlayer(mPlayer);
+        // Primer cuadro pintado: el modo Shorts quita la miniatura que tapa mientras carga el reel nuevo
+        mPlayer.addVideoListener(new com.google.android.exoplayer2.video.VideoListener() {
+            @Override
+            public void onRenderedFirstFrame() {
+                if (mShorts != null) {
+                    mShorts.onFirstFrame();
+                }
+            }
+        });
         mPlayer.addListener(new Player.EventListener() {
+            @Override
+            public void onTimelineChanged(com.google.android.exoplayer2.Timeline timeline, Object manifest, int reason) {
+                // Fuente nueva: el modo Shorts distingue así el primer cuadro del reel nuevo del que sigue a un seek
+                if (mShorts != null) {
+                    mShorts.onSourceChanged();
+                }
+            }
+
             @Override
             public void onPlayerStateChanged(boolean playWhenReady, int playbackState) {
                 // Un vivo se abre en el borde (no donde quedó la posición guardada ni al inicio de la ventana), una vez por video
