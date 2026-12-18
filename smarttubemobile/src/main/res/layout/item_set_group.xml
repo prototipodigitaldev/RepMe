@@ -8,5 +8,5 @@
     android:paddingEnd="16dp"
     android:paddingBottom="8dp"
     android:textColor="@color/mobile_accent"
-    android:textSize="16sp"
+    android:textSize="23sp"
     android:textStyle="bold" />
