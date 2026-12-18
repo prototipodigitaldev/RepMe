@@ -75,11 +75,12 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/spacing_medium"
                 android:gravity="center"
-                android:minHeight="@dimen/touch_target_min"
-                android:padding="@dimen/spacing_small"
+                android:minHeight="56dp"
+                android:paddingHorizontal="24dp"
+                android:paddingVertical="12dp"
                 android:text="@string/mobile_signin_cancel"
                 android:textColor="@color/mobile_primary"
-                android:textSize="14sp" />
+                android:textSize="18sp" />
         </LinearLayout>
 
         <!-- Estado de error: mensaje simple y Reintentar -->
@@ -113,11 +114,12 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/spacing_medium"
                 android:gravity="center"
-                android:minHeight="@dimen/touch_target_min"
-                android:padding="@dimen/spacing_small"
+                android:minHeight="56dp"
+                android:paddingHorizontal="24dp"
+                android:paddingVertical="12dp"
                 android:text="@string/mobile_signin_cancel"
                 android:textColor="@color/mobile_primary"
-                android:textSize="14sp" />
+                android:textSize="18sp" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
