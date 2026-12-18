@@ -100,6 +100,9 @@
     <!-- Reproductor: barra superior y hoja de ajustes -->
     <string name="player_close">Salir del reproductor</string>
     <string name="player_cc">Subtítulos</string>
+    <string name="player_autoplay">Reproducción automática</string>
+    <string name="player_autoplay_on">Reproducción automática activada</string>
+    <string name="player_autoplay_off">Reproducción automática desactivada</string>
     <string name="player_settings">Ajustes</string>
     <string name="player_quality">Calidad</string>
     <string name="player_speed">Velocidad de reproducción</string>

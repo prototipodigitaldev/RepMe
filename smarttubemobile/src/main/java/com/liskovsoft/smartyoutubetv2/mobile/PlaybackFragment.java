@@ -149,6 +149,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private DefaultTrackSelector mTrackSelector;
     // Barra superior del controlador: botón CC (resaltado si hay subtítulos prendidos)
     private ImageButton mCcButton;
+    private ImageButton mAutoplayButton;
     // Raíz del layout del fragmento
     private View mRoot;
     // onDestroy ya corrió (los callbacks tardíos no deben tocar vistas)
@@ -254,7 +255,12 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             return insets;
         });
         // En horizontal el selector aparece y se esconde con los controles (solo en el evento, nunca por cuadro)
-        mPlayerView.setControllerVisibilityListener(visibility -> updateModeSwitchVisibility());
+        mPlayerView.setControllerVisibilityListener(visibility -> {
+            updateModeSwitchVisibility();
+            if (visibility == View.VISIBLE) {
+                updateAutoplayButton();
+            }
+        });
         mVideoBox = mRoot.findViewById(R.id.playback_video_box);
         mList = mRoot.findViewById(R.id.playback_list);
         // El botón vive dentro del controlador de ExoPlayer: aparece y se esconde con los controles
@@ -379,6 +385,8 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mChannelText = mPlayerView.findViewById(R.id.playback_channel);
         mCcButton = mPlayerView.findViewById(R.id.playback_cc);
         mCcButton.setOnClickListener(v -> toggleSubtitles());
+        mAutoplayButton = mPlayerView.findViewById(R.id.playback_autoplay);
+        mAutoplayButton.setOnClickListener(v -> toggleAutoplay());
         mPlayerView.findViewById(R.id.playback_settings).setOnClickListener(v -> new PlayerSettingsSheet(this, this::refreshCcButton).show());
         mShorts = new ShortsController(this, (ViewGroup) mRoot, mPlayerView, mVideoBox, mList, mFullscreenButton);
         setupDoubleTapSeek(activity);
@@ -691,6 +699,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
                 liftBottomControls(false);
             }
             updateMoreButton();
+            updateAutoplayButton();
             mShorts.applyLayout(); // modo Shorts: siempre a pantalla completa
             return;
         }
@@ -737,6 +746,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
     /** Estado de la fila de íconos: comentarios ocultos en vivos/próximos; me gusta / no me gusta rellenos si están activos. */
     private void updateFullscreenActions() {
+        updateAutoplayButton();
         if (mActionsRow == null) {
             return;
         }
@@ -754,6 +764,31 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             mActDislike.setTag(Boolean.TRUE);
             mActDislike.setImageResource(dislike ? R.drawable.ic_thumb_up : R.drawable.ic_thumb_up_outline);
         }
+    }
+
+    /**
+     * Interruptor de reproducción automática: solo en horizontal y donde el ajuste aplica (ver stopAfterVideo: no en
+     * Shorts ni Música). Se refresca al cambiar de video, de orientación o al mostrar los controles; nunca por cuadro.
+     */
+    private void updateAutoplayButton() {
+        if (mAutoplayButton == null) {
+            return;
+        }
+        boolean show = isLandscape() && mVideo != null && !mMusicSession && !mVideo.isShorts && !mVideo.belongsToMusic()
+                && (mShorts == null || !mShorts.isActive());
+        mAutoplayButton.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            // Se relee el ajuste por si se cambió en Ajustes
+            mAutoplayButton.setImageResource(MobileSettings.isAutoplayEnabled(requireContext())
+                    ? R.drawable.ic_autoplay_on : R.drawable.ic_autoplay_off);
+        }
+    }
+
+    private void toggleAutoplay() {
+        boolean on = !MobileSettings.isAutoplayEnabled(requireContext());
+        MobileSettings.setAutoplayEnabled(requireContext(), on);
+        updateAutoplayButton();
+        Toast.makeText(requireContext(), on ? R.string.player_autoplay_on : R.string.player_autoplay_off, Toast.LENGTH_SHORT).show();
     }
 
     /** Lo llama ShortsController al salir del modo Shorts. */

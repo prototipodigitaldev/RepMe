@@ -123,6 +123,17 @@
         android:orientation="horizontal">
 
         <ImageButton
+            android:id="@+id/playback_autoplay"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@null"
+            android:contentDescription="@string/player_autoplay"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_autoplay_on"
+            android:visibility="gone" />
+
+        <ImageButton
             android:id="@+id/playback_cc"
             android:layout_width="48dp"
             android:layout_height="48dp"
