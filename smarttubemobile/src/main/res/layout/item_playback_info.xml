@@ -133,38 +133,6 @@
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/info_action_channel"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:paddingStart="2dp"
-            android:paddingEnd="2dp"
-            android:background="?android:attr/selectableItemBackground"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:paddingTop="10dp"
-            android:paddingBottom="10dp">
-
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_channel" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Canal"
-                android:textColor="#CCCCCC"
-                android:maxLines="1"
-                android:textSize="11sp"
-                android:autoSizeTextType="uniform"
-                android:autoSizeMinTextSize="8sp"
-                android:autoSizeMaxTextSize="11sp" />
-        </LinearLayout>
-
-        <LinearLayout
             android:id="@+id/info_action_comments"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -318,6 +286,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackground"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 

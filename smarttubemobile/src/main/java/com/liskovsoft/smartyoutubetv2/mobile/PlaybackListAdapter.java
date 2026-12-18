@@ -580,7 +580,6 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             view.findViewById(R.id.info_dislike).setOnClickListener(v -> mListener.onButton(R.id.action_thumbs_down, mDislikeState));
             subscribe.setOnClickListener(v -> mListener.onButton(R.id.action_subscribe, mSubscribeState));
             channel.setOnClickListener(v -> mListener.onButton(R.id.action_channel, PlayerUI.BUTTON_OFF));
-            view.findViewById(R.id.info_action_channel).setOnClickListener(v -> mListener.onButton(R.id.action_channel, PlayerUI.BUTTON_OFF));
             view.findViewById(R.id.info_action_share).setOnClickListener(v -> mListener.onButton(R.id.action_share, PlayerUI.BUTTON_OFF));
             view.findViewById(R.id.info_action_save).setOnClickListener(v -> mListener.onButton(R.id.action_playlist_add, PlayerUI.BUTTON_OFF));
             titleRow.setOnClickListener(v -> {
