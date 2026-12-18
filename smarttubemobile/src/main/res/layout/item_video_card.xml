@@ -60,7 +60,7 @@
         android:paddingTop="12dp"
         android:paddingEnd="12dp"
         android:textColor="#FFFFFF"
-        android:textSize="16sp"
+        android:textSize="17sp"
         android:textStyle="bold"/>
 
     <LinearLayout
@@ -108,7 +108,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="#AAAAAA"
-                android:textSize="12sp"/>
+                android:textSize="14sp"/>
 
             <TextView
                 android:id="@+id/video_subtitle"
@@ -117,7 +117,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="#AAAAAA"
-                android:textSize="12sp"/>
+                android:textSize="14sp"/>
         </LinearLayout>
 
         <ImageButton
