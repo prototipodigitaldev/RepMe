@@ -34,6 +34,11 @@ public class ExoPlayerInitializer {
     private float mVolumeBoost;
     private SimpleExoPlayer mPlayer;
     private static AudioAttributes sAudioAttributes;
+    /**
+     * Tope del búfer por delante, en ms (0 = sin tope). Lo fija la app móvil con el ahorro de datos, antes de crear el
+     * player (el LoadControl no se puede cambiar después). No toca lo que el usuario guardó en PlayerData.
+     */
+    public static volatile int sMaxBufferMs;
 
     public ExoPlayerInitializer(Context context) {
         mPlayerData = PlayerData.instance(context);
@@ -136,6 +141,12 @@ public class ExoPlayerInitializer {
                 //bufferForPlaybackMs = 1_000;
                 //bufferForPlaybackAfterRebufferMs = 1_000;
                 break;
+        }
+
+        int cap = sMaxBufferMs;
+        if (cap > 0) {
+            minBufferMs = Math.min(minBufferMs, cap);
+            maxBufferMs = Math.min(maxBufferMs, cap);
         }
 
         baseBuilder

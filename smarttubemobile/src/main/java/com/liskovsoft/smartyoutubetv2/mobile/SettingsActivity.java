@@ -138,6 +138,32 @@ public class SettingsActivity extends MobileActivity {
         // TV no ofrece presets de audio (las pistas salen de cada video): aquí se elige el códec preferido por defecto
         addRow(R.string.set_audio_quality, () -> selectedTitle(audioOptions(), getString(R.string.set_audio_auto)),
                 () -> showOptions(R.string.set_audio_quality, audioOptions(), null));
+
+        addSwitch(R.string.set_data_saver, R.string.set_data_saver_hint, () -> MobileSettings.isDataSaverEnabled(this),
+                on -> MobileSettings.setDataSaverEnabled(this, on));
+
+        // Elige la pista de audio de mayor o menor bitrate; vale con Wi-Fi y con datos (el ahorro no baja el audio)
+        addRow(R.string.set_audio_bitrate, () -> getString(MobileSettings.isLowAudio(this) ? R.string.set_audio_low : R.string.set_audio_best),
+                () -> new AlertDialog.Builder(this).setTitle(R.string.set_audio_bitrate)
+                        .setSingleChoiceItems(new String[]{getString(R.string.set_audio_best), getString(R.string.set_audio_low)},
+                                MobileSettings.isLowAudio(this) ? 1 : 0, (d, which) -> {
+                                    MobileSettings.setLowAudio(this, which == 1);
+                                    d.dismiss();
+                                    refreshAll();
+                                }).show());
+
+        addRow(R.string.set_music_data_quality, () -> MobileSettings.getMusicDataHeight(this) + "p", () -> {
+            String[] labels = new String[MobileSettings.MUSIC_DATA_HEIGHTS.length];
+            for (int i = 0; i < labels.length; i++) {
+                labels[i] = MobileSettings.MUSIC_DATA_HEIGHTS[i] + "p";
+            }
+            new AlertDialog.Builder(this).setTitle(R.string.set_music_data_quality)
+                    .setSingleChoiceItems(labels, indexOf(MobileSettings.MUSIC_DATA_HEIGHTS, MobileSettings.getMusicDataHeight(this)), (d, which) -> {
+                        MobileSettings.setMusicDataHeight(this, MobileSettings.MUSIC_DATA_HEIGHTS[which]);
+                        d.dismiss();
+                        refreshAll();
+                    }).show();
+        });
     }
 
     private void buildPlayback() {
@@ -390,6 +416,11 @@ public class SettingsActivity extends MobileActivity {
 
     /** Fila con interruptor: tocar cualquier parte la cambia; el valor de debajo es Activado/Desactivado. */
     private void addSwitch(int title, Flag state, OnFlag onChange) {
+        addSwitch(title, 0, state, onChange);
+    }
+
+    /** Igual, con una explicación (hint, 0 = ninguna) bajo el Activado/Desactivado. */
+    private void addSwitch(int title, int hint, Flag state, OnFlag onChange) {
         View row = mInflater.inflate(R.layout.item_set_row, mList, false);
         ((TextView) row.findViewById(R.id.set_title)).setText(title);
         TextView valueView = row.findViewById(R.id.set_value);
@@ -398,7 +429,8 @@ public class SettingsActivity extends MobileActivity {
         Runnable refresh = () -> {
             boolean on = state.get();
             sw.setChecked(on);
-            valueView.setText(on ? R.string.set_on : R.string.set_off);
+            String text = getString(on ? R.string.set_on : R.string.set_off);
+            valueView.setText(hint != 0 ? text + "\n" + getString(hint) : text);
         };
         mRefreshers.add(refresh);
         refresh.run();

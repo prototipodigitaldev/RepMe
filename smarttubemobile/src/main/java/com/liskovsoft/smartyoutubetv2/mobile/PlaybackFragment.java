@@ -3,7 +3,12 @@ package com.liskovsoft.smartyoutubetv2.mobile;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Bundle;
 import android.view.GestureDetector;
 import android.view.Gravity;
@@ -71,7 +76,9 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.controller.ExoPlayerController;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.other.ExoPlayerInitializer;
+import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.ExoFormatItem;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
+import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.TrackSelectorManager;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.versions.renderer.CustomOverridesRenderersFactory;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.versions.selector.RestoreTrackSelector;
 
@@ -433,6 +440,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             // Volvió de segundo plano con el player vivo: no se crea otro ni se reinicia el video.
             // PlayerView sigue enlazado al player y su superficie se recrea sola.
             mIsEngineBlocked = false;
+            setVideoRendererOff(false);
             mPlaybackPresenter.setView(this);
             return;
         }
@@ -451,6 +459,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         boolean finishing = mClosing || activity == null || activity.isFinishing();
         if (mPlayer != null && !finishing && (mMusicSession || MobilePlaybackService.isVideoBackgroundEnabled(requireContext()))) {
             mIsEngineBlocked = true;
+            // «En marcha» con video normal: en segundo plano no se ve, así que no se baja video
+            if (!mMusicSession) {
+                setVideoRendererOff(true);
+            }
         }
         if (!mIsEngineBlocked) {
             releasePlayer();
@@ -782,14 +794,19 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mAutoplayButton.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show) {
             // Se relee el ajuste por si se cambió en Ajustes
-            mAutoplayButton.setImageResource(MobileSettings.isAutoplayEnabled(requireContext())
+            mAutoplayButton.setImageResource(DataSaver.isAutoplayEffective(requireContext())
                     ? R.drawable.ic_autoplay_on : R.drawable.ic_autoplay_off);
         }
     }
 
     private void toggleAutoplay() {
-        boolean on = !MobileSettings.isAutoplayEnabled(requireContext());
-        MobileSettings.setAutoplayEnabled(requireContext(), on);
+        boolean on = !DataSaver.isAutoplayEffective(requireContext());
+        if (DataSaver.isActive(requireContext())) {
+            // Con datos móviles el cambio vale hasta cerrar la app y no toca el ajuste guardado
+            MobileSettings.setDataAutoplayOn(on);
+        } else {
+            MobileSettings.setAutoplayEnabled(requireContext(), on);
+        }
         updateAutoplayButton();
         Toast.makeText(requireContext(), on ? R.string.player_autoplay_on : R.string.player_autoplay_off, Toast.LENGTH_SHORT).show();
     }
@@ -1607,7 +1624,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
                 || (mShorts != null && mShorts.isActive())) {
             return false;
         }
-        return !MobileSettings.isAutoplayEnabled(requireContext());
+        return !DataSaver.isAutoplayEffective(requireContext());
     }
 
     private boolean mModeAvailable;
@@ -1637,6 +1654,22 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         return mVideo != null && !mShorts.isActive() && (mMusicSession || mVideo.belongsToMusic());
     }
 
+    // El video está apagado por estar en segundo plano (camino aparte de setAudioOnly: no toca mAudioOnly ni la UI de Canción)
+    private boolean mBgVideoOff;
+
+    private void setVideoRendererOff(boolean off) {
+        DefaultTrackSelector selector = mTrackSelector;
+        if (mPlayer == null || selector == null || mBgVideoOff == off) {
+            return;
+        }
+        for (int i = 0; i < mPlayer.getRendererCount(); i++) {
+            if (mPlayer.getRendererType(i) == C.TRACK_TYPE_VIDEO) {
+                selector.setParameters(selector.buildUponParameters().setRendererDisabled(i, off));
+            }
+        }
+        mBgVideoOff = off;
+    }
+
     /** Enciende o apaga solo audio sin recargar: se deshabilita el renderer de video del track selector. */
     private void setAudioOnly(boolean on) {
         if (mPlayer == null || (on && !isAudioOnlyAvailable())) {
@@ -1655,6 +1688,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         }
 
         mAudioOnly = on;
+        if (!on && mMusicSession && getContext() != null && DataSaver.isActive(getContext())) {
+            // De Canción a Video con datos móviles: el video baja con el tope de Música (Ajustes), no con la calidad guardada
+            setFormat(PlayerData.instance(getContext()).getFormat(FormatItem.TYPE_VIDEO));
+        }
         if (mMusicSession) {
             mMusicAudioOnly = on; // el siguiente tema arranca en el mismo modo
         }
@@ -2492,12 +2529,16 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         // Mismo orden que PlaybackFragment#createPlayer
         DefaultTrackSelector trackSelector = new RestoreTrackSelector(new AdaptiveTrackSelection.Factory());
         mTrackSelector = trackSelector;
+        mBgVideoOff = false; // selector nuevo: el video arranca activo
         mExoPlayerController.setTrackSelector(trackSelector);
 
         DefaultRenderersFactory renderersFactory = new CustomOverridesRenderersFactory(requireContext());
+        // El LoadControl se fija al crear el player: con datos móviles el búfer por delante es corto
+        ExoPlayerInitializer.sMaxBufferMs = DataSaver.isActive(requireContext()) ? DataSaver.MAX_BUFFER_MS : 0;
         mPlayer = mPlayerInitializer.createPlayer(requireContext(), renderersFactory, trackSelector);
         mExoPlayerController.setPlayer(mPlayer);
         mPlayerView.setPlayer(mPlayer);
+        registerDataSaverWatcher();
         // Primer cuadro pintado: el modo Shorts quita la miniatura que tapa mientras carga el reel nuevo
         mPlayer.addVideoListener(new com.google.android.exoplayer2.video.VideoListener() {
             @Override
@@ -2572,6 +2613,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         }
 
         Log.d(TAG, "Liberando el player...");
+        unregisterDataSaverWatcher();
         mPlaybackPresenter.onEngineReleased();
         // El track selector se descarta con el player: el estado de solo audio no sobrevive
         mAudioOnly = false;
@@ -2986,9 +3028,134 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     @Override
     public void setFormat(FormatItem option) {
         if (mPlayer != null) {
-            mExoPlayerController.selectFormat(option);
+            mExoPlayerController.selectFormat(applyDataSaver(option));
         }
     }
+
+    // Video en el que el usuario eligió la calidad a mano en la tuerca: ahí su elección manda sobre el tope de datos
+    private Video mManualQualityVideo;
+
+    /** La calidad elegida en la tuerca manda para el video actual aunque haya ahorro de datos. */
+    void markManualQuality() {
+        mManualQualityVideo = mVideo;
+    }
+
+    /**
+     * Lo que se pide a common antes de elegir pista. Audio: fija mejor/menor bitrate (vale siempre). Video: con ahorro
+     * de datos activo, si la calidad guardada supera el tope (480p, o la de Música con datos) se pide un preset del
+     * tope; lo guardado en PlayerData no se toca. Se llama al cargar cada video, nunca por cuadro.
+     */
+    private FormatItem applyDataSaver(FormatItem option) {
+        if (option == null || getContext() == null) {
+            return option;
+        }
+        if (option.getType() == FormatItem.TYPE_AUDIO) {
+            TrackSelectorManager.sLowestAudio = MobileSettings.isLowAudio(getContext());
+            return option;
+        }
+        if (option.getType() != FormatItem.TYPE_VIDEO || (mVideo != null && mVideo == mManualQualityVideo)
+                || option.getTrack() == null || option.getTrack().format == null || !DataSaver.isActive(getContext())) {
+            return option;
+        }
+        int cap = mMusicSession ? MobileSettings.getMusicDataHeight(getContext()) : DataSaver.MAX_HEIGHT;
+        int height = option.getHeight();
+        if (height <= 0 || height <= cap) {
+            return option;
+        }
+        // Presets 16:9 a 30 cuadros en AVC, el códec que reproduce cualquier equipo
+        switch (cap) {
+            case 144: return CAP_144;
+            case 240: return CAP_240;
+            case 360: return CAP_360;
+            default: return CAP_480;
+        }
+    }
+
+    // Escucha de red del ahorro de datos: una sola mientras exista el player (también en segundo plano). Solo eventos.
+    private ConnectivityManager.NetworkCallback mDataSaverCallback;
+    private boolean mDataSaverLast;
+
+    private void registerDataSaverWatcher() {
+        Context context = getContext();
+        if (mDataSaverCallback != null || context == null) {
+            return; // ya registrada: sin doble registro
+        }
+        ConnectivityManager cm = (ConnectivityManager) context.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) {
+            return;
+        }
+        final Context app = context.getApplicationContext();
+        final Handler main = new Handler(Looper.getMainLooper());
+        mDataSaverLast = DataSaver.isActive(app);
+        mDataSaverCallback = new ConnectivityManager.NetworkCallback() {
+            private void check() {
+                // Hilo de red: solo se compara; al principal se pasa únicamente si Wi-Fi/datos cambió
+                boolean now = DataSaver.isActive(app);
+                if (now != mDataSaverLast) {
+                    mDataSaverLast = now;
+                    main.post(PlaybackFragment.this::reapplyDataSaverFormat);
+                }
+            }
+
+            @Override
+            public void onAvailable(Network network) {
+                check();
+            }
+
+            @Override
+            public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                check();
+            }
+
+            @Override
+            public void onLost(Network network) {
+                check();
+            }
+        };
+        try {
+            cm.registerDefaultNetworkCallback(mDataSaverCallback); // API 24 = minSdk
+        } catch (RuntimeException e) {
+            mDataSaverCallback = null;
+        }
+    }
+
+    private void unregisterDataSaverWatcher() {
+        ConnectivityManager.NetworkCallback callback = mDataSaverCallback;
+        mDataSaverCallback = null;
+        Context context = getContext();
+        if (callback == null || context == null) {
+            return;
+        }
+        ConnectivityManager cm = (ConnectivityManager) context.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        try {
+            if (cm != null) {
+                cm.unregisterNetworkCallback(callback);
+            }
+        } catch (RuntimeException ignored) {
+            // ya no estaba registrada
+        }
+    }
+
+    /**
+     * Cambió Wi-Fi/datos con un video en curso: se vuelve a elegir la pista de video para bajar al tope o recuperar la
+     * calidad guardada. Canción (solo audio) no se toca; con el video apagado en segundo plano el cambio queda
+     * puesto para cuando vuelva (el selector conserva la restricción).
+     */
+    private void reapplyDataSaverFormat() {
+        Context context = getContext();
+        if (!isAdded() || context == null || mPlayer == null || mVideo == null || mAudioOnly) {
+            return;
+        }
+        FormatItem saved = PlayerData.instance(context).getFormat(FormatItem.TYPE_VIDEO);
+        if (saved != null) {
+            mExoPlayerController.selectFormat(applyDataSaver(saved));
+        }
+    }
+
+    private static final FormatItem CAP_144 = ExoFormatItem.fromVideoSpec("256,144,30,avc", true);
+    private static final FormatItem CAP_240 = ExoFormatItem.fromVideoSpec("426,240,30,avc", true);
+    private static final FormatItem CAP_360 = ExoFormatItem.fromVideoSpec("640,360,30,avc", true);
+    private static final FormatItem CAP_480 = ExoFormatItem.fromVideoSpec("854,480,30,avc", true);
 
     @Override
     public FormatItem getVideoFormat() {
