@@ -229,7 +229,16 @@ public class MainActivity extends MobileActivity {
         }
         findViewById(R.id.player_frame).setVisibility(View.GONE);
         refreshInsets();
+        notifyBrowsePlayerClosed();
         returnToOrigin();
+    }
+
+    /** Avisa a la pantalla principal de que el reproductor ya no está (la pestaña Shorts vuelve a Inicio). */
+    private void notifyBrowsePlayerClosed() {
+        BrowseFragment browse = findBrowse();
+        if (browse != null) {
+            browse.onPlayerClosed();
+        }
     }
 
     /**
@@ -246,6 +255,7 @@ public class MainActivity extends MobileActivity {
         if (isFinishing()) {
             return;
         }
+        notifyBrowsePlayerClosed();
         if (returnToOrigin) {
             returnToOrigin();
         } else {

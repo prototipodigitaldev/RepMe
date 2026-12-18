@@ -155,8 +155,10 @@ class PlayerSettingsSheet {
             List<String> labels = dedupe(formats, PlayerSettingsSheet::videoLabel);
             for (int i = 0; i < formats.size(); i++) {
                 FormatItem format = formats.get(i);
-                options.add(new Option(labels.get(i), format.isSelected(),
-                        () -> HQDialogController.selectFormat(mActivity, mFragment, format)));
+                options.add(new Option(labels.get(i), format.isSelected(), () -> {
+                    mFragment.markManualQuality(); // con datos móviles, la elección manual manda sobre el tope
+                    HQDialogController.selectFormat(mActivity, mFragment, format);
+                }));
             }
         }
 

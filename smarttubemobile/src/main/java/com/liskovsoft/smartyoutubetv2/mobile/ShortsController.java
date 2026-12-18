@@ -1,5 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.mobile;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
@@ -7,11 +10,15 @@ import android.text.TextUtils;
 import android.view.GestureDetector;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
+
+import java.util.ArrayList;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
@@ -29,8 +36,11 @@ import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
  */
 class ShortsController {
     private static final int PROGRESS_TICK_MS = 500;
-    private static final int SWIPE_MIN_DISTANCE_DP = 80;
-    private static final int SWIPE_MIN_VELOCITY = 400; // px/s
+    private static final float COMPLETE_FRACTION = 0.25f; // arrastre mínimo (del alto) para cambiar de reel
+    private static final int COMPLETE_VELOCITY_DP = 300;  // dp/s: un deslizón rápido también cambia aunque el arrastre sea corto
+    private static final int ANIM_MS = 220;
+    private static final int FIRST_FRAME_TIMEOUT_MS = 3000;
+    private static final int HISTORY_MAX = 20;
 
     private final PlaybackFragment mFragment;
     private final PlaybackPresenter mPresenter;
@@ -39,7 +49,10 @@ class ShortsController {
     private final View mRoot; // contenedor del video y la lista (fondo)
     private final View mList;
     private final ImageButton mFullscreenButton;
-    private final int mSwipeDistance;
+    private final int mTouchSlop;
+    private final float mCompleteVelocity; // px/s
+    private final ViewGroup mContent;
+    private final ImageView mThumb; // miniatura del reel que entra (un solo reproductor)
 
     private final View mOverlay;
     private final View mProgress;
@@ -66,6 +79,20 @@ class ShortsController {
     private String mChannelIconUrl;
     private int mSavedResizeMode;
 
+    // Arrastre entre reels
+    private final ArrayList<Video> mHistory = new ArrayList<>(HISTORY_MAX + 1); // los últimos vistos en modo Shorts
+    private VelocityTracker mVelocity;
+    private ValueAnimator mAnimator;
+    private float mDownX, mDownY;
+    private boolean mDragging;
+    private boolean mWaiting;       // reel nuevo pedido, esperando su primer cuadro
+    private boolean mVideoChanged;  // ya llegó onVideo del reel nuevo
+    private boolean mSourceChanged; // el reproductor ya recibió la fuente nueva (un seek también dispara «primer cuadro»)
+    private int mThumbDir;          // 1 = miniatura del siguiente (entra por abajo), -1 = anterior (por arriba), 0 = ninguna
+    private int mPendingDir;
+    private float mTy;              // desplazamiento actual de la tarjeta
+    private final Runnable mFirstFrameTimeout = this::finishWait;
+
     ShortsController(PlaybackFragment fragment, ViewGroup content, PlayerView playerView, RatioFrameLayout videoBox, View list, ImageButton fullscreenButton) {
         mFragment = fragment;
         final android.app.Activity activity = fragment.requireActivity();
@@ -75,11 +102,20 @@ class ShortsController {
         mRoot = (View) videoBox.getParent();
         mList = list;
         mFullscreenButton = fullscreenButton;
-        mSwipeDistance = (int) (SWIPE_MIN_DISTANCE_DP * activity.getResources().getDisplayMetrics().density);
+        mTouchSlop = ViewConfiguration.get(activity).getScaledTouchSlop();
+        mCompleteVelocity = COMPLETE_VELOCITY_DP * activity.getResources().getDisplayMetrics().density;
+        mContent = content;
 
         // Sobre el contenido (que ya lleva padding de barras del sistema): la capa respeta los insets sin más
         mOverlay = LayoutInflater.from(activity).inflate(R.layout.view_shorts_overlay, content, false);
         content.addView(mOverlay);
+        // Debajo de la capa (que se desplaza con el video) y encima del video: ahí entra la miniatura del otro reel
+        mThumb = new ImageView(activity);
+        mThumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        mThumb.setBackgroundColor(Color.BLACK);
+        mThumb.setVisibility(View.GONE);
+        content.addView(mThumb, content.indexOfChild(mOverlay), new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         mProgress = mOverlay.findViewById(R.id.shorts_progress);
         mProgress.setPivotX(0);
@@ -106,6 +142,7 @@ class ShortsController {
             }
         });
 
+        // Solo para el toque corto (pausar/reanudar); el arrastre se maneja a mano para seguir al dedo
         GestureDetector detector = new GestureDetector(activity, new GestureDetector.SimpleOnGestureListener() {
             @Override
             public boolean onDown(MotionEvent e) {
@@ -117,28 +154,232 @@ class ShortsController {
                 mFragment.setPlayWhenReady(!mFragment.getPlayWhenReady());
                 return true;
             }
-
-            @Override
-            public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
-                if (e1 == null || e2 == null) {
-                    return false;
-                }
-                float dy = e1.getY() - e2.getY();
-                float dx = e1.getX() - e2.getX();
-                if (Math.abs(dy) < mSwipeDistance || Math.abs(dy) < Math.abs(dx) || Math.abs(vy) < SWIPE_MIN_VELOCITY) {
-                    return false;
-                }
-
-                if (dy > 0) {
-                    mPresenter.onNextClicked();
-                } else {
-                    mPresenter.onPreviousClicked();
-                }
-                return true;
-            }
         });
         // El fondo de la capa recibe los toques que no son de un botón; la PlayerView de abajo nunca los ve
-        mOverlay.setOnTouchListener((v, event) -> detector.onTouchEvent(event));
+        mOverlay.setOnTouchListener((v, event) -> {
+            detector.onTouchEvent(event);
+            handleDrag(event);
+            return true;
+        });
+    }
+
+    /**
+     * Arrastre vertical. Se usa rawY porque la capa que recibe los toques es la misma que se desplaza:
+     * con getY() la coordenada se movería con ella y el dedo parecería quieto.
+     */
+    private void handleDrag(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                mDownX = event.getRawX();
+                mDownY = event.getRawY();
+                mDragging = false;
+                if (mVelocity == null) {
+                    mVelocity = VelocityTracker.obtain();
+                } else {
+                    mVelocity.clear();
+                }
+                mVelocity.addMovement(event);
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (mVelocity == null) {
+                    break;
+                }
+                mVelocity.addMovement(event);
+                float dy = event.getRawY() - mDownY;
+                if (!mDragging) {
+                    // Esperando el primer cuadro del reel anterior no se inicia otro arrastre
+                    if (mWaiting || Math.abs(dy) <= mTouchSlop || Math.abs(dy) <= Math.abs(event.getRawX() - mDownX)) {
+                        break;
+                    }
+                    mDragging = true;
+                    cancelAnimator();
+                }
+                applyDrag(dy);
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (mDragging) {
+                    float vy = 0;
+                    if (mVelocity != null && event.getActionMasked() == MotionEvent.ACTION_UP) {
+                        mVelocity.addMovement(event);
+                        mVelocity.computeCurrentVelocity(1000);
+                        vy = mVelocity.getYVelocity();
+                    }
+                    endDrag(event.getActionMasked() == MotionEvent.ACTION_UP, vy);
+                }
+                mDragging = false;
+                if (mVelocity != null) {
+                    mVelocity.recycle();
+                    mVelocity = null;
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** Reel vecino que habría al arrastrar en esa dirección (dir 1 = siguiente, -1 = anterior), o null. */
+    private Video neighbor(int dir) {
+        if (dir > 0) {
+            return mFragment.getNextVideoOrFirstSuggestion();
+        }
+        int n = mHistory.size();
+        return n >= 2 ? mHistory.get(n - 2) : null;
+    }
+
+    private void applyDrag(float dy) {
+        int dir = dy < 0 ? 1 : -1; // dedo hacia arriba = siguiente
+        Video other = dy == 0 ? null : neighbor(dir);
+        // Hacia atrás sin historial no hay reel que mostrar: la tarjeta cede un poco (resistencia) y vuelve.
+        // Hacia delante sin siguiente conocido (aún no llega) sí se deja pasar, con la tarjeta entrante en negro:
+        // onNextClicked lo resuelve igual que el deslizar de siempre
+        if (dy == 0 || (dir < 0 && other == null)) {
+            setThumbDir(0, null);
+            float max = mContent.getHeight() * 0.08f;
+            setTranslation(Math.max(-max, Math.min(max, dy * 0.3f)));
+            return;
+        }
+        setThumbDir(dir, other);
+        setTranslation(dy);
+    }
+
+    private void setThumbDir(int dir, Video other) {
+        if (dir == mThumbDir) {
+            return;
+        }
+        mThumbDir = dir;
+        if (dir == 0) {
+            mThumb.setVisibility(View.GONE);
+            return;
+        }
+        // Glide solo al empezar o al cambiar de lado del arrastre, no en cada movimiento
+        String url = other == null ? null : other.getCardImageUrl();
+        if (TextUtils.isEmpty(url) && other != null) {
+            url = other.bgImageUrl;
+        }
+        if (TextUtils.isEmpty(url)) {
+            Glide.with(mThumb).clear(mThumb);
+        } else {
+            Glide.with(mThumb).load(url).override(540, 960).centerCrop().diskCacheStrategy(DiskCacheStrategy.ALL).into(mThumb);
+        }
+        mThumb.setVisibility(View.VISIBLE);
+    }
+
+    /** Mueve la tarjeta (video + capa) y, pegada a su borde, la miniatura que entra. */
+    private void setTranslation(float ty) {
+        mTy = ty;
+        mVideoBox.setTranslationY(ty);
+        mOverlay.setTranslationY(ty);
+        if (mThumbDir != 0) {
+            float h = mContent.getHeight();
+            mThumb.setTranslationY(mThumbDir > 0 ? ty + h : ty - h);
+        }
+    }
+
+    private void endDrag(boolean released, float vy) {
+        float h = mContent.getHeight();
+        int dir = mTy < 0 ? 1 : -1;
+        boolean fastEnough = (dir > 0 && vy < -mCompleteVelocity) || (dir < 0 && vy > mCompleteVelocity);
+        boolean complete = released && mThumbDir == dir && mThumbDir != 0
+                && (Math.abs(mTy) > h * COMPLETE_FRACTION || fastEnough);
+        if (complete) {
+            mPendingDir = dir;
+            animateTo(-dir * h, true);
+        } else {
+            animateTo(0, false);
+        }
+    }
+
+    private void animateTo(float target, boolean complete) {
+        cancelAnimator();
+        ValueAnimator animator = ValueAnimator.ofFloat(mTy, target);
+        animator.setDuration(ANIM_MS);
+        animator.addUpdateListener(a -> setTranslation((float) a.getAnimatedValue()));
+        animator.addListener(new AnimatorListenerAdapter() {
+            private boolean mCancelled;
+
+            @Override
+            public void onAnimationCancel(Animator a) {
+                mCancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator a) {
+                if (mCancelled) {
+                    return;
+                }
+                if (complete) {
+                    startWait();
+                } else {
+                    setThumbDir(0, null);
+                    setTranslation(0);
+                }
+            }
+        });
+        mAnimator = animator;
+        animator.start();
+    }
+
+    private void cancelAnimator() {
+        if (mAnimator != null) {
+            mAnimator.cancel();
+            mAnimator = null;
+        }
+    }
+
+    /** La miniatura ya llena la pantalla: se pide el reel y se espera su primer cuadro (con tope de seguridad). */
+    private void startWait() {
+        mWaiting = true;
+        mVideoChanged = false;
+        mSourceChanged = false;
+        mHandler.removeCallbacks(mFirstFrameTimeout);
+        mHandler.postDelayed(mFirstFrameTimeout, FIRST_FRAME_TIMEOUT_MS);
+        if (mPendingDir > 0) {
+            mPresenter.onNextClicked();
+        } else {
+            // VideoStateController convierte «anterior» en «volver al inicio» si ya pasaron ~10 s del video: se pone en 0
+            // antes para que cambie de verdad al reel anterior (el que muestra la miniatura)
+            mFragment.setPositionMs(0);
+            mPresenter.onPreviousClicked();
+        }
+    }
+
+    /** Llegó una fuente nueva al reproductor (la reenvía PlaybackFragment). */
+    void onSourceChanged() {
+        if (mWaiting) {
+            mSourceChanged = true;
+        }
+    }
+
+    /** Primer cuadro del reproductor (lo reenvía PlaybackFragment). Solo vale si ya cambió el video. */
+    void onFirstFrame() {
+        if (mWaiting && mVideoChanged && mSourceChanged) {
+            finishWait();
+        }
+    }
+
+    /** Vuelve la tarjeta a su sitio (ya con la info del reel nuevo) y quita la miniatura en el mismo cuadro. */
+    private void finishWait() {
+        mHandler.removeCallbacks(mFirstFrameTimeout);
+        if (!mWaiting) {
+            return;
+        }
+        mWaiting = false;
+        if (mActive) {
+            refresh();
+        }
+        setThumbDir(0, null);
+        setTranslation(0);
+    }
+
+    /** Todo a su sitio: salir del modo Shorts, girar la pantalla. */
+    private void resetDrag() {
+        cancelAnimator();
+        mHandler.removeCallbacks(mFirstFrameTimeout);
+        mDragging = false;
+        mWaiting = false;
+        setThumbDir(0, null);
+        setTranslation(0);
     }
 
     boolean isActive() {
@@ -153,10 +394,28 @@ class ShortsController {
             if (!mActive) {
                 enter();
             }
+            trackHistory(video);
+            mVideoChanged = true;
             mProgress.setScaleX(0);
             refresh();
         } else if (mActive) {
             exit();
+        }
+    }
+
+    /** Historial corto: volver al anterior lo saca de la pila; un video distinto se apila. */
+    private void trackHistory(Video video) {
+        int n = mHistory.size();
+        if (n > 0 && TextUtils.equals(mHistory.get(n - 1).videoId, video.videoId)) {
+            return;
+        }
+        if (n >= 2 && TextUtils.equals(mHistory.get(n - 2).videoId, video.videoId)) {
+            mHistory.remove(n - 1);
+            return;
+        }
+        mHistory.add(video);
+        if (mHistory.size() > HISTORY_MAX) {
+            mHistory.remove(0);
         }
     }
 
@@ -187,6 +446,7 @@ class ShortsController {
         params.height = ViewGroup.LayoutParams.MATCH_PARENT;
         mVideoBox.setLayoutParams(params);
         mList.setVisibility(View.GONE);
+        resetDrag(); // al girar, la tarjeta vuelve a su sitio y la miniatura se oculta
     }
 
     private void enter() {
@@ -205,6 +465,8 @@ class ShortsController {
 
     private void exit() {
         mActive = false;
+        resetDrag();
+        mHistory.clear();
         mHandler.removeCallbacks(mTick);
         mOverlay.setVisibility(View.GONE);
         Glide.with(mAvatar).clear(mAvatar);

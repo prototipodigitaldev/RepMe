@@ -201,7 +201,13 @@
     <string name="set_theme_system">Según el sistema</string>
     <string name="set_group_quality">Calidad</string>
     <string name="set_video_quality">Calidad de video por defecto</string>
-    <string name="set_audio_quality">Calidad de audio por defecto</string>
+    <string name="set_audio_quality">Códec de audio</string>
+    <string name="set_data_saver">Ahorro de datos</string>
+    <string name="set_data_saver_hint">Con datos móviles: video hasta 480p, menos búfer y sin reproducción automática</string>
+    <string name="set_audio_bitrate">Calidad de audio</string>
+    <string name="set_audio_best">Mejor</string>
+    <string name="set_audio_low">Menor</string>
+    <string name="set_music_data_quality">Calidad del video en Música con datos</string>
     <string name="set_audio_auto">Automática</string>
     <string name="set_audio_aac">AAC</string>
     <string name="set_audio_ac3">Dolby Digital (AC3)</string>

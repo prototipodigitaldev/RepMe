@@ -50,6 +50,11 @@ public class TrackSelectorManager implements TrackSelectorCallback {
     private final Renderer[] mRenderers = new Renderer[3];
     private final MediaTrack[] mSelectedTracks = new MediaTrack[3];
     private boolean mIsMergedSource;
+    /**
+     * Ahorro de datos de la app móvil: elige la pista de audio de menor bitrate (mismo idioma, códec y DRC que la que
+     * habría elegido). Falso = el comportamiento de siempre (la de mayor bitrate). Lo fija la app antes de cargar cada video.
+     */
+    public static volatile boolean sLowestAudio;
 
     public TrackSelectorManager(Context context) {
         mContext = context.getApplicationContext();
@@ -555,9 +560,40 @@ public class TrackSelectorManager implements TrackSelectorCallback {
             }
         }
 
+        if (sLowestAudio && renderer != null && renderer.mediaTracks != null && originTrack instanceof AudioTrack && result instanceof AudioTrack && result.format != null) {
+            result = findLowestBitrateAudio(renderer, result);
+        }
+
         Log.d(TAG, "findBestMatch: Found: " + result.format);
 
         return result;
+    }
+
+    /**
+     * La pista de audio de menor bitrate con el mismo idioma, códec y DRC que la elegida (así no cambia de idioma
+     * ni de familia de códec, solo de calidad). Recorre una vez las pistas, solo al elegir.
+     */
+    private MediaTrack findLowestBitrateAudio(Renderer renderer, MediaTrack chosen) {
+        MediaTrack lowest = chosen;
+
+        for (MediaTrack[] group : renderer.mediaTracks) {
+            if (group == null) {
+                continue;
+            }
+            for (MediaTrack track : group) {
+                if (track == null || track.format == null || track.format.bitrate <= 0 || track.isEmpty()
+                        || !MediaTrack.codecEquals(track, chosen)
+                        || !Helpers.equals(track.format.language, chosen.format.language)
+                        || TrackSelectorUtil.isDrc(track.format) != TrackSelectorUtil.isDrc(chosen.format)) {
+                    continue;
+                }
+                if (lowest.format.bitrate <= 0 || track.format.bitrate < lowest.format.bitrate) {
+                    lowest = track;
+                }
+            }
+        }
+
+        return lowest;
     }
 
     private void applyOverride(int rendererIndex) {
