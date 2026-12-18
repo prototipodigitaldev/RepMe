@@ -214,6 +214,42 @@
             android:src="@drawable/ic_more_vert" />
     </LinearLayout>
 
+    <!-- «Más videos» en pantalla completa: abajo a la derecha, misma altura que la fila de íconos, con la miniatura del siguiente video; PlaybackFragment la muestra solo en horizontal normal -->
+    <LinearLayout
+        android:id="@+id/playback_more_videos"
+        android:layout_width="wrap_content"
+        android:layout_height="44dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="18dp"
+        android:background="@drawable/bg_actions_pill"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="14dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/playback_more_videos_thumb"
+            android:layout_width="48dp"
+            android:layout_height="27dp"
+            android:background="@drawable/bg_thumb_round"
+            android:clipToOutline="true"
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:includeFontPadding="false"
+            android:text="@string/more_videos_title"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+    </LinearLayout>
+
     <!-- «0:23 / 22:34» abajo a la izquierda -->
     <LinearLayout
         android:id="@+id/playback_time_box"

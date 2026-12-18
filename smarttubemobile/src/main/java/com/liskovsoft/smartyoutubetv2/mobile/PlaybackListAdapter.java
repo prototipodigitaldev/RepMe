@@ -301,6 +301,71 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         rebuild();
     }
 
+    /** Primer video sugerido visible (el que la lista muestra bajo «A continuación»), o null. */
+    Video getFirstSuggestion() {
+        for (Object row : mRows) {
+            if (row instanceof Video) {
+                return (Video) row;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Adaptador del panel «Más videos» (horizontal): las mismas tarjetas de la lista vertical, sin la fila de info ni
+     * los encabezados. Es una foto de las filas; sync() la rehace cuando llegan sugerencias y el panel está abierto.
+     */
+    class VideosAdapter extends RecyclerView.Adapter<VideoHolder> {
+        private final List<Video> mItems = new ArrayList<>();
+        private final androidx.core.util.Consumer<Video> mOnClick;
+
+        VideosAdapter(androidx.core.util.Consumer<Video> onClick) {
+            mOnClick = onClick;
+        }
+
+        void sync() {
+            mItems.clear();
+            for (Object row : mRows) {
+                if (row instanceof Video) {
+                    mItems.add((Video) row);
+                }
+            }
+            notifyDataSetChanged();
+        }
+
+        void clear() {
+            if (!mItems.isEmpty()) {
+                mItems.clear();
+                notifyDataSetChanged();
+            }
+        }
+
+        @NonNull
+        @Override
+        public VideoHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            return new VideoHolder(LayoutInflater.from(parent.getContext()).inflate(R.layout.item_video_row, parent, false));
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull VideoHolder holder, int position) {
+            Video video = mItems.get(position);
+            holder.bind(video);
+            // bind() apunta al listener de la lista vertical; aquí el toque abre el video y cierra el panel
+            holder.itemView.setOnClickListener(v -> mOnClick.accept(video));
+        }
+
+        @Override
+        public void onViewRecycled(@NonNull VideoHolder holder) {
+            Glide.with(holder.thumb).clear(holder.thumb);
+        }
+
+        @Override
+        public int getItemCount() {
+            return mItems.size();
+        }
+    }
+
     private Section findSection(int id) {
         for (Section section : mSections) {
             if (section.id == id) {

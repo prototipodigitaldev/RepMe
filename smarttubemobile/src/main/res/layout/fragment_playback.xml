@@ -68,4 +68,11 @@
         <include layout="@layout/view_comments" />
     </FrameLayout>
 </LinearLayout>
+
+    <!-- Panel «Más videos»: solo en horizontal, a la derecha; el ancho lo fija PlaybackFragment -->
+    <include
+        layout="@layout/view_more_videos"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_gravity="end" />
 </FrameLayout>
