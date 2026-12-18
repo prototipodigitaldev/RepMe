@@ -103,7 +103,7 @@ public class MobileAccountsDialog extends Dialog {
         TextView email = new TextView(mActivity);
         email.setText(account.getEmail());
         email.setTextColor(0xFFDDDDDD);
-        email.setTextSize(15);
+        email.setTextSize(18);
         email.setMaxLines(1);
         email.setEllipsize(TextUtils.TruncateAt.END);
         email.setPadding(dp(24), dp(12), dp(24), dp(4));
@@ -130,7 +130,7 @@ public class MobileAccountsDialog extends Dialog {
         TextView name = new TextView(mActivity);
         name.setText(!TextUtils.isEmpty(account.getName()) ? account.getName() : account.getEmail());
         name.setTextColor(0xFFFFFFFF);
-        name.setTextSize(17);
+        name.setTextSize(21);
         name.setMaxLines(1);
         name.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(name);
@@ -139,7 +139,7 @@ public class MobileAccountsDialog extends Dialog {
             TextView handle = new TextView(mActivity);
             handle.setText(account.getChannelName());
             handle.setTextColor(0xFFAAAAAA);
-            handle.setTextSize(14);
+            handle.setTextSize(18);
             handle.setMaxLines(1);
             texts.addView(handle);
         }

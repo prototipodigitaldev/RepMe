@@ -46,7 +46,7 @@
             android:paddingTop="8dp"
             android:paddingEnd="24dp"
             android:textColor="#FFFFFF"
-            android:textSize="17sp" />
+            android:textSize="21sp" />
 
         <TextView
             android:id="@+id/accounts_active_email"
@@ -58,7 +58,7 @@
             android:paddingEnd="24dp"
             android:paddingBottom="12dp"
             android:textColor="#DDDDDD"
-            android:textSize="15sp" />
+            android:textSize="18sp" />
 
         <View
             android:layout_width="match_parent"
@@ -95,7 +95,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:textColor="#FFFFFF"
-                    android:textSize="17sp" />
+                    android:textSize="21sp" />
 
                 <TextView
                     android:id="@+id/accounts_active_handle"
@@ -104,7 +104,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:textColor="#AAAAAA"
-                    android:textSize="14sp" />
+                    android:textSize="18sp" />
             </LinearLayout>
 
             <ImageView
@@ -163,6 +163,6 @@
             android:paddingEnd="24dp"
             android:text="@string/mobile_accounts_sign_out"
             android:textColor="#FFFFFF"
-            android:textSize="17sp" />
+            android:textSize="21sp" />
     </LinearLayout>
 </ScrollView>
