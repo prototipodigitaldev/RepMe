@@ -124,4 +124,7 @@ dependencies {
     implementation 'androidx.palette:palette:1.0.0'
     // Paginación en segundo plano de la lista de Música (Disposable). Misma versión que :common.
     implementation 'io.reactivex.rxjava2:rxjava:' + rxJavaVersion
+    // Botón «Transmitir»: Google Cast (descubre el Chromecast / Google TV) y su selector de aparatos
+    implementation 'com.google.android.gms:play-services-cast-framework:21.5.0'
+    implementation 'androidx.mediarouter:mediarouter:1.7.0'
 }

@@ -103,6 +103,10 @@
     <string name="player_autoplay">Reproducción automática</string>
     <string name="player_autoplay_on">Reproducción automática activada</string>
     <string name="player_autoplay_off">Reproducción automática desactivada</string>
+    <!-- Transmitir (Google Cast) -->
+    <string name="player_cast">Transmitir</string>
+    <string name="player_cast_started">Transmitiendo a %1$s</string>
+    <string name="player_cast_failed">No se pudo transmitir</string>
     <string name="player_settings">Ajustes</string>
     <string name="player_quality">Calidad</string>
     <string name="player_speed">Velocidad de reproducción</string>
