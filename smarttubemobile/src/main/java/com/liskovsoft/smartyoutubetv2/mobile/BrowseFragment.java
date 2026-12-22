@@ -632,7 +632,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
 
     // ---- Pantalla de actualización (capa hija) ----
 
-    /** Abre la pantalla de actualización (desde el menú lateral). */
+    /** Abre la pantalla de actualización. */
     void showUpdate() {
         if (mUpdateFrame == null || mUpdateShown || UpdateChecker.offer() == null) {
             return;
@@ -641,6 +641,18 @@ public class BrowseFragment extends Fragment implements BrowseView {
         closeSearch();
         commitSafely(getChildFragmentManager().beginTransaction().add(R.id.update_frame, new UpdateFragment(), TAG_UPDATE));
         setUpdateShown(true);
+    }
+
+    boolean isUpdateShown() {
+        return mUpdateShown;
+    }
+
+    /** Entrada del usuario a la pantalla de actualización (fila del menú o aviso emergente): cierra el menú y la abre. */
+    void openUpdate() {
+        if (mDrawer != null) {
+            mDrawer.closeDrawer(GravityCompat.START);
+        }
+        showUpdate();
     }
 
     void closeUpdate() {
@@ -2104,12 +2116,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
             Glide.with(holder.icon).clear(holder.icon);
             holder.icon.setImageResource(R.drawable.ic_system_update);
             holder.icon.setColorFilter(accent);
-            holder.itemView.setOnClickListener(v -> {
-                if (mDrawer != null) {
-                    mDrawer.closeDrawer(GravityCompat.START);
-                }
-                showUpdate();
-            });
+            holder.itemView.setOnClickListener(v -> openUpdate());
         }
 
         private void bindHeader(HeaderHolder h) {
