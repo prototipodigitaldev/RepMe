@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -30,6 +31,8 @@ import java.util.regex.Pattern;
  * <p>
  * Una consulta como mucho cada 12 h, en un hilo aparte; el resultado se guarda para que el menú lo muestre al instante
  * en el siguiente arranque.
+ * <p>
+ * También recuerda cuándo se respondió el aviso emergente, para no repetirlo en cada apertura.
  */
 final class UpdateChecker {
     private static final String TAG = UpdateChecker.class.getSimpleName();
@@ -44,16 +47,24 @@ final class UpdateChecker {
     private static final int MAX_UPDATE_JSON_BYTES = 64 * 1024;
     static final long MAX_APK_BYTES = 150L * 1024 * 1024;
     private static final long CHECK_EVERY_MS = 12L * 60 * 60 * 1000;
+    // Tras un fallo automático: sin esto cada vuelta a la app reintentaría y gastaría el límite de GitHub (60 por hora por IP)
+    private static final long RETRY_AFTER_FAIL_MS = 15L * 60 * 1000;
+    // El aviso de una misma versión no se repite antes de este plazo
+    private static final long PROMPT_EVERY_MS = 3L * 24 * 60 * 60 * 1000;
     private static final int MAX_REDIRECTS = 5;
     private static final Pattern SHA256 = Pattern.compile("[0-9a-fA-F]{64}");
 
     private static final String PREFS = "mitube_update";
     private static final String KEY_LAST_CHECK = "last_check";
     private static final String KEY_OFFER = "offer";
+    private static final String KEY_ASKED_CODE = "asked_code";
+    private static final String KEY_ASKED_AT = "asked_at";
 
     private static final AtomicBoolean sRunning = new AtomicBoolean();
     private static volatile Offer sOffer;
     private static boolean sCacheLoaded;
+    // Solo en memoria (reloj monótono): 0 = sin fallo reciente
+    private static volatile long sFailedAt;
 
     /** Actualización lista para ofrecer: ya pasó todas las comprobaciones de {@link #decide}. */
     static final class Offer {
@@ -95,6 +106,24 @@ final class UpdateChecker {
         return sOffer;
     }
 
+    /** true si hay que mostrar el aviso emergente de esta oferta. */
+    static boolean shouldPrompt(Context context, Offer offer) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return isPromptDue(offer.versionCode, prefs.getInt(KEY_ASKED_CODE, 0), prefs.getLong(KEY_ASKED_AT, 0),
+                System.currentTimeMillis());
+    }
+
+    /** El usuario respondió el aviso (Sí o No). */
+    static void markPrompted(Context context, Offer offer) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_ASKED_CODE, offer.versionCode).putLong(KEY_ASKED_AT, System.currentTimeMillis()).apply();
+    }
+
+    /** Versión más nueva: ya. La misma: pasados 3 días, o si el reloj se movió hacia atrás. */
+    static boolean isPromptDue(int offeredCode, int askedCode, long askedAt, long now) {
+        return offeredCode > askedCode || now < askedAt || now - askedAt >= PROMPT_EVERY_MS;
+    }
+
     /**
      * Carga lo guardado y, si toca (pasaron 12 h), consulta GitHub en un hilo. Llamar desde el hilo principal.
      * {@code onChanged} se ejecuta en el hilo principal solo si cambió lo que hay que mostrar.
@@ -122,6 +151,9 @@ final class UpdateChecker {
         if (!force && now >= last && now - last < CHECK_EVERY_MS) {
             return;
         }
+        if (!force && sFailedAt != 0 && SystemClock.elapsedRealtime() - sFailedAt < RETRY_AFTER_FAIL_MS) {
+            return;
+        }
         if (!sRunning.compareAndSet(false, true)) {
             if (onFail != null) {
                 new Handler(Looper.getMainLooper()).post(onFail); // ya hay una comprobación en curso
@@ -135,6 +167,7 @@ final class UpdateChecker {
                 Offer before = sOffer;
                 sOffer = found;
                 saveCache(prefs, found);
+                sFailedAt = 0;
                 boolean changed = (before == null) != (found == null)
                         || (before != null && found != null && before.versionCode != found.versionCode);
                 if (onChanged != null && changed) {
@@ -144,10 +177,13 @@ final class UpdateChecker {
                     new Handler(Looper.getMainLooper()).post(onOk);
                 }
             } catch (Exception e) {
+                if (!force) {
+                    sFailedAt = SystemClock.elapsedRealtime();
+                }
                 if (onFail != null) {
                     new Handler(Looper.getMainLooper()).post(onFail);
                 }
-                // Sin red, GitHub caído, JSON raro...: en silencio; se reintenta en el siguiente arranque
+                // Sin red, GitHub caído, JSON raro...: en silencio; se reintenta más tarde
                 Log.w(TAG, "No se pudo buscar la actualización: " + e);
             } finally {
                 sRunning.set(false);

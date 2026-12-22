@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.mobile;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.drawable.ColorDrawable;
@@ -43,6 +44,12 @@ public class MainActivity extends MobileActivity {
     private boolean mShowSearchPending;
     // Pantalla desde la que se abrió la lista (Búsqueda); al cerrarla con atrás se vuelve a ella. null = la principal
     private Class<? extends Activity> mUploadsOrigin;
+    // Se usa al buscar actualización desde onCreate y al volver a la app
+    private Runnable mOnUpdateChanged;
+    // Aviso emergente de versión nueva (null si no está abierto)
+    private AlertDialog mUpdatePrompt;
+    // El Lifecycle todavía no marca RESUMED dentro de onResumeFragments: se lleva aparte
+    private boolean mInForeground;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -56,13 +63,15 @@ public class MainActivity extends MobileActivity {
         // Busca actualización (como mucho cada 12 h, en un hilo aparte). Antes de la vista: así el menú ya sale con lo guardado.
         // WeakReference: la consulta no debe retener la Activity si se destruye antes de terminar
         final java.lang.ref.WeakReference<MainActivity> self = new java.lang.ref.WeakReference<>(this);
-        UpdateChecker.start(this, () -> {
+        mOnUpdateChanged = () -> {
             MainActivity a = self.get();
             BrowseFragment browse = a != null ? a.findBrowse() : null;
             if (browse != null) {
                 browse.onUpdateOfferChanged();
+                a.maybeShowUpdatePrompt();
             }
-        });
+        };
+        UpdateChecker.start(this, mOnUpdateChanged);
 
         setContentView(R.layout.activity_main);
 
@@ -146,6 +155,20 @@ public class MainActivity extends MobileActivity {
 
         // Imprescindible: sin esto ViewManager.getTopView() devuelve null
         getViewManager().addTop(this);
+        mInForeground = true;
+    }
+
+    @Override
+    protected void onPause() {
+        mInForeground = false;
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        // Sin esto la ventana del diálogo se fuga; cerrarlo así no cuenta como respuesta
+        dismissUpdatePrompt();
+        super.onDestroy();
     }
 
     @Override
@@ -168,6 +191,49 @@ public class MainActivity extends MobileActivity {
             if (browse != null) {
                 browse.showUploads();
             }
+        }
+        // La app puede llevar días abierta en segundo plano: se vuelve a mirar al regresar (respeta las 12 h)
+        UpdateChecker.start(this, mOnUpdateChanged);
+        maybeShowUpdatePrompt();
+    }
+
+    // ---- Aviso de versión nueva ----
+
+    /** Pregunta si quiere actualizar. Si ahora no es buen momento, se intenta al volver a la principal. */
+    private void maybeShowUpdatePrompt() {
+        UpdateChecker.Offer offer = UpdateChecker.offer();
+        BrowseFragment browse = findBrowse();
+        if (offer == null || browse == null || mUpdatePrompt != null || !mInForeground || isFinishing()
+                || getSupportFragmentManager().isStateSaved() || isInPictureInPictureMode()) {
+            return;
+        }
+        // player_frame visible cubre también el reproductor que está a punto de mostrarse
+        if (findViewById(R.id.player_frame).getVisibility() == View.VISIBLE || getViewManager().isPlayerOnlyModeEnabled()
+                || browse.isSearchShown() || browse.isUploadsShown() || browse.isUpdateShown()
+                || !UpdateChecker.shouldPrompt(this, offer)) {
+            return;
+        }
+        mUpdatePrompt = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(getString(R.string.mobile_update_prompt_title, offer.versionName))
+                .setMessage(R.string.mobile_update_prompt_msg)
+                .setNegativeButton(R.string.mobile_update_prompt_no, (d, w) -> UpdateChecker.markPrompted(this, offer))
+                .setPositiveButton(R.string.mobile_update_prompt_yes, (d, w) -> {
+                    UpdateChecker.markPrompted(this, offer);
+                    BrowseFragment current = findBrowse();
+                    if (current != null) {
+                        current.openUpdate();
+                    }
+                })
+                // Atrás o tocar fuera cuentan como «No»
+                .setOnCancelListener(d -> UpdateChecker.markPrompted(this, offer))
+                .setOnDismissListener(d -> mUpdatePrompt = null)
+                .show();
+    }
+
+    private void dismissUpdatePrompt() {
+        if (mUpdatePrompt != null) {
+            mUpdatePrompt.dismiss();
+            mUpdatePrompt = null;
         }
     }
 
@@ -204,6 +270,8 @@ public class MainActivity extends MobileActivity {
         if (isPlayerShown()) {
             return;
         }
+        // Si llega un video (enlace externo, notificación) con el aviso abierto, no se queda encima; no cuenta como respuesta
+        dismissUpdatePrompt();
         PlaybackFragment player = findPlayer();
         findViewById(R.id.player_frame).setVisibility(View.VISIBLE);
         FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();

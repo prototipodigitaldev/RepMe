@@ -6,6 +6,7 @@ import android.content.Intent;
 import androidx.annotation.NonNull;
 import androidx.work.Configuration;
 
+import com.liskovsoft.sharedutils.helpers.FileHelpers;
 import com.liskovsoft.smartyoutubetv2.common.app.views.AppDialogView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.BrowseView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.ChannelUploadsView;
@@ -59,6 +60,20 @@ public class MobileApplication extends Application implements Configuration.Prov
         com.liskovsoft.youtubeapi.auth.V2.AuthService.sTolerateNetworkErrorsOnPolling = true;
 
         setupViewManager();
+        deleteLegacyUpdateApk();
+    }
+
+    /**
+     * El actualizador heredado de SmartTube (ya apagado) dejaba su APK de unos 27 MB en la caché; en los teléfonos que ya lo
+     * bajaron se borra. Solo ese archivo: el actualizador propio usa la subcarpeta updates/.
+     */
+    private void deleteLegacyUpdateApk() {
+        new Thread(() -> {
+            java.io.File dir = FileHelpers.getCacheDir(this);
+            if (dir != null) {
+                new java.io.File(dir, "update.apk").delete(); // si no existe devuelve false, sin error
+            }
+        }, "old-update-cleanup").start();
     }
 
     /**

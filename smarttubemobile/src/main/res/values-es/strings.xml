@@ -27,6 +27,10 @@
     <!-- Actualización (UpdateFragment) -->
     <string name="mobile_update_drawer">Actualización disponible · v%1$s</string>
     <string name="mobile_update_drawer_short">Actualizar</string>
+    <string name="mobile_update_prompt_title">Actualización %1$s disponible</string>
+    <string name="mobile_update_prompt_msg">¿Quieres actualizar ahora?</string>
+    <string name="mobile_update_prompt_no">No</string>
+    <string name="mobile_update_prompt_yes">Sí</string>
     <string name="mobile_update_section">Actualización</string>
     <string name="mobile_update_vt">VirusTotal: limpio (%1$d/%2$d motores)</string>
     <string name="mobile_update_title">Versión %1$s</string>

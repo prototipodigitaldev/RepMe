@@ -45,6 +45,11 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.SimpleItemAnimator;
 
+import com.google.android.gms.cast.framework.CastButtonFactory;
+import com.google.android.gms.cast.framework.CastContext;
+import com.google.android.gms.cast.framework.CastSession;
+import com.google.android.gms.cast.framework.SessionManagerListener;
+import androidx.mediarouter.app.MediaRouteButton;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.google.android.exoplayer2.C;
@@ -157,6 +162,33 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     // Barra superior del controlador: botón CC (resaltado si hay subtítulos prendidos)
     private ImageButton mCcButton;
     private ImageButton mAutoplayButton;
+    // Transmitir (Google Cast): el botón solo se muestra si Play Services y Cast arrancaron bien
+    private MediaRouteButton mCastButton;
+    private YouTubeCastSender mCastSender;
+    private CastContext mCastContext;
+    private boolean mCastInitStarted;
+    // Video nuevo mandado a la tele: el player local se pausa en cuanto empieza a reproducir
+    private boolean mCastPausePending;
+    private final SessionManagerListener<CastSession> mCastListener = new SessionManagerListener<CastSession>() {
+        @Override public void onSessionStarted(@NonNull CastSession session, @NonNull String sessionId) {
+            onCastConnected(session, true);
+        }
+        @Override public void onSessionResumed(@NonNull CastSession session, boolean wasSuspended) {
+            onCastConnected(session, false);
+        }
+        @Override public void onSessionEnded(@NonNull CastSession session, int error) {
+            if (mCastSender != null) mCastSender.detach();
+        }
+        @Override public void onSessionSuspended(@NonNull CastSession session, int reason) { }
+        @Override public void onSessionStarting(@NonNull CastSession session) { }
+        @Override public void onSessionStartFailed(@NonNull CastSession session, int error) { }
+        @Override public void onSessionEnding(@NonNull CastSession session) {
+            // «Terminar transmisión»: se le avisa a la tele que pare (salir de la app no llega aquí)
+            if (mCastSender != null) mCastSender.stop();
+        }
+        @Override public void onSessionResuming(@NonNull CastSession session, @NonNull String sessionId) { }
+        @Override public void onSessionResumeFailed(@NonNull CastSession session, int error) { }
+    };
     // Raíz del layout del fragmento
     private View mRoot;
     // onDestroy ya corrió (los callbacks tardíos no deben tocar vistas)
@@ -394,6 +426,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mCcButton.setOnClickListener(v -> toggleSubtitles());
         mAutoplayButton = mPlayerView.findViewById(R.id.playback_autoplay);
         mAutoplayButton.setOnClickListener(v -> toggleAutoplay());
+        mCastButton = mPlayerView.findViewById(R.id.playback_cast);
         mPlayerView.findViewById(R.id.playback_settings).setOnClickListener(v -> new PlayerSettingsSheet(this, this::refreshCcButton).show());
         mShorts = new ShortsController(this, (ViewGroup) mRoot, mPlayerView, mVideoBox, mList, mFullscreenButton);
         setupDoubleTapSeek(activity);
@@ -488,6 +521,12 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     public void onDestroy() {
         super.onDestroy();
         mDestroyed = true;
+        if (mCastContext != null) {
+            mCastContext.getSessionManager().removeSessionManagerListener(mCastListener, CastSession.class);
+        }
+        if (mCastSender != null) {
+            mCastSender.detach();
+        }
         RxHelper.disposeActions(mCommentsAction);
         MiniPlayerView.setCovered(false);
         if (mVelocity != null) {
@@ -554,6 +593,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         applyResizeSetting(); // por si se cambió en Ajustes mientras la capa estaba oculta
         mPlaybackPresenter.onViewResumed();
         mShorts.onResume();
+        initCast();
     }
 
     /**
@@ -786,6 +826,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
      * Shorts ni Música). Se refresca al cambiar de video, de orientación o al mostrar los controles; nunca por cuadro.
      */
     private void updateAutoplayButton() {
+        updateCastButton();
         if (mAutoplayButton == null || !isAdded()) {
             return;
         }
@@ -797,6 +838,85 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             mAutoplayButton.setImageResource(DataSaver.isAutoplayEffective(requireContext())
                     ? R.drawable.ic_autoplay_on : R.drawable.ic_autoplay_off);
         }
+    }
+
+    /** Transmitir: visible en vertical y horizontal, no en Shorts (y solo si Cast arrancó; sin aparatos en la red el botón se oculta solo). */
+    private void updateCastButton() {
+        if (mCastButton == null || mCastContext == null) {
+            return;
+        }
+        boolean show = mVideo != null && !mVideo.isShorts && (mShorts == null || !mShorts.isActive());
+        int vis = show ? View.VISIBLE : View.GONE;
+        if (mCastButton.getVisibility() != vis) {
+            mCastButton.setVisibility(vis);
+        }
+    }
+
+    /** Arranca Google Cast una vez, sin bloquear la UI; si el teléfono no tiene Play Services el botón queda oculto. */
+    private void initCast() {
+        if (mCastInitStarted || mCastButton == null) {
+            return;
+        }
+        mCastInitStarted = true;
+        try {
+            mCastSender = new YouTubeCastSender(requireContext());
+            CastContext.getSharedInstance(requireContext().getApplicationContext(), mCastSender.executor())
+                    .addOnSuccessListener(ctx -> {
+                        if (mDestroyed) {
+                            return;
+                        }
+                        try {
+                            CastButtonFactory.setUpMediaRouteButton(requireContext().getApplicationContext(), mCastButton);
+                            mCastContext = ctx;
+                            ctx.getSessionManager().addSessionManagerListener(mCastListener, CastSession.class);
+                            CastSession current = ctx.getSessionManager().getCurrentCastSession();
+                            if (current != null && current.isConnected()) {
+                                onCastConnected(current, false);
+                            }
+                            updateCastButton();
+                        } catch (Exception e) {
+                            Log.e(TAG, "Cast no disponible: " + e);
+                        }
+                    })
+                    .addOnFailureListener(e -> Log.e(TAG, "Cast no disponible: " + e));
+        } catch (Throwable e) {
+            Log.e(TAG, "Cast no disponible: " + e);
+        }
+    }
+
+    /** Sesión Cast lista. Si la inició el usuario ahora (send), manda el video actual con su posición. */
+    private void onCastConnected(CastSession session, boolean send) {
+        if (mCastSender == null) {
+            return;
+        }
+        mCastSender.attach(session);
+        if (send && mVideo != null && mPlayer != null) {
+            castCurrentVideo(mPlayer.getCurrentPosition() / 1000, false);
+        }
+    }
+
+    private void castCurrentVideo(long positionSec, boolean newVideo) {
+        if (mVideo == null || mVideo.videoId == null || mCastSender == null) {
+            return;
+        }
+        CastSession session = mCastContext != null ? mCastContext.getSessionManager().getCurrentCastSession() : null;
+        final String device = session != null && session.getCastDevice() != null ? session.getCastDevice().getFriendlyName() : "";
+        if (newVideo) {
+            mCastPausePending = true; // el player local aún no arrancó: se pausa al llegar a READY
+        } else if (mPlayer != null) {
+            mPlayer.setPlayWhenReady(false);
+        }
+        mCastSender.play(mVideo.videoId, positionSec, ok -> {
+            if (mDestroyed || getContext() == null) {
+                return;
+            }
+            Toast.makeText(getContext(), ok ? getString(R.string.player_cast_started, device) : getString(R.string.player_cast_failed),
+                    Toast.LENGTH_SHORT).show();
+            if (!ok) {
+                mCastPausePending = false;
+                Log.e(TAG, "No se pudo transmitir " + mVideo.videoId);
+            }
+        });
     }
 
     private void toggleAutoplay() {
@@ -2559,6 +2679,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
             @Override
             public void onPlayerStateChanged(boolean playWhenReady, int playbackState) {
+                if (mCastPausePending && playWhenReady && playbackState == Player.STATE_READY) {
+                    mCastPausePending = false;
+                    mPlayer.setPlayWhenReady(false);
+                }
                 // Un vivo se abre en el borde (no donde quedó la posición guardada ni al inicio de la ventana), una vez por video
                 if (playbackState == Player.STATE_READY && !mLiveStartDone && mLiveSource.isLive()) {
                     long edge = mLiveSource.edgeMs();
@@ -2849,6 +2973,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mVideo = item;
         if (!sameVideo) {
             mLiveStartDone = false;
+            // Con la tele conectada, el video nuevo también se manda allá (desde el inicio)
+            if (item != null && mCastSender != null && mCastSender.isAttached()) {
+                castCurrentVideo(0, true);
+            }
         }
         updateFullscreenTitle();
         if (sOriginFresh) {
