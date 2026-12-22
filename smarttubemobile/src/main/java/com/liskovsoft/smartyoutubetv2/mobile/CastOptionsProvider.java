@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.mobile;
 
 import android.content.Context;
 
+import com.google.android.gms.cast.LaunchOptions;
 import com.google.android.gms.cast.framework.CastOptions;
 import com.google.android.gms.cast.framework.OptionsProvider;
 import com.google.android.gms.cast.framework.SessionProvider;
@@ -20,6 +21,9 @@ public class CastOptionsProvider implements OptionsProvider {
     public CastOptions getCastOptions(Context context) {
         return new CastOptions.Builder()
                 .setReceiverApplicationId(YOUTUBE_RECEIVER_ID)
+                // Para que la tele abra su app de YouTube (Android TV): sin esto abre el receptor web «Ready to cast»,
+                // sin la cuenta, y los videos con doblaje automático suenan en inglés
+                .setLaunchOptions(new LaunchOptions.Builder().setAndroidReceiverCompatible(true).build())
                 .build();
     }
 
