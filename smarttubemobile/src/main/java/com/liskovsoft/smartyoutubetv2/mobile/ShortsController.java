@@ -16,21 +16,30 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.google.android.exoplayer2.Player;
 import com.google.android.exoplayer2.ui.PlayerView;
+import com.liskovsoft.mediaserviceinterfaces.data.ReelCounts;
+import com.liskovsoft.sharedutils.rx.RxHelper;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
+import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
+import com.liskovsoft.youtubeapi.service.YouTubeMediaItemService;
+
+import io.reactivex.disposables.Disposable;
 
 /**
  * Modo Shorts del reproductor: video a pantalla completa, sin lista ni controles, con capa propia
- * (me gusta, no me gusta, compartir, canal, título, progreso) y deslizar vertical para cambiar de video.
+ * (me gusta, no me gusta, comentarios, guardar, compartir, silencio en pausa, canal, título, progreso) y deslizar
+ * vertical para cambiar de video.
  * PlaybackFragment solo avisa de los eventos; aquí vive toda la lógica y el estado a restaurar.
  * Los botones usan la misma vía que la lista normal: PlaybackPresenter#onButtonClicked con el estado ACTUAL.
  */
@@ -43,6 +52,8 @@ class ShortsController {
     // Desde el cuadro aún faltan los datos del video: mientras tanto el anterior sigue reproduciendo y no se puede destapar
     private static final int SOURCE_TIMEOUT_MS = 10000;
     private static final int HISTORY_MAX = 20;
+    private static final int COUNTS_FALLBACK_MS = 1500;   // por si el player ya estaba listo y no avisa
+    private static final int SHORT_SCREEN_DP = 560;       // menos alto que esto (acostado): columna compacta
 
     private final PlaybackFragment mFragment;
     private final PlaybackPresenter mPresenter;
@@ -66,6 +77,19 @@ class ShortsController {
     private final TextView mChannel;
     private final TextView mSubscribe;
     private final TextView mTitle;
+    private final ImageButton mVolumeButton;
+    private final LinearLayout mColumn;
+    private final TextView mCommentsCount;
+    private final TextView mSaveCount;
+    private final Runnable mCountsFallback = this::loadCounts;
+    private String mVideoId;            // Short que se está mostrando
+    private boolean mCountsRequested;
+    private Disposable mCountsAction;
+    private boolean mMuted;             // silencio de la sesión de Shorts (no se guarda en PlayerData)
+    private float mSavedVolume;
+    private boolean mCloseCommentsTap;  // el gesto empezó con los comentarios abiertos: solo sirve para cerrarlos
+    private boolean mCompact;
+    private boolean mLandscapeColumn;
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final Runnable mTick = new Runnable() {
@@ -130,6 +154,19 @@ class ShortsController {
         mChannel = mOverlay.findViewById(R.id.shorts_channel);
         mSubscribe = mOverlay.findViewById(R.id.shorts_subscribe);
         mTitle = mOverlay.findViewById(R.id.shorts_title);
+        mVolumeButton = mOverlay.findViewById(R.id.shorts_volume);
+        mColumn = mOverlay.findViewById(R.id.shorts_column);
+        mCommentsCount = mOverlay.findViewById(R.id.shorts_comments_count);
+        mSaveCount = mOverlay.findViewById(R.id.shorts_save_count);
+
+        mVolumeButton.setOnClickListener(v -> toggleMute());
+        mOverlay.findViewById(R.id.shorts_comments).setOnClickListener(v -> mFragment.openComments());
+        mOverlay.findViewById(R.id.shorts_save).setOnClickListener(v -> {
+            Video video = mFragment.getVideo();
+            if (video != null && video.videoId != null) {
+                AppDialogUtil.showAddToPlaylistDialog(v.getContext(), video, null);
+            }
+        });
 
         // Igual que la lista: se pasa el estado ACTUAL, el presenter alterna por su cuenta
         mOverlay.findViewById(R.id.shorts_like).setOnClickListener(
@@ -160,6 +197,19 @@ class ShortsController {
         });
         // El fondo de la capa recibe los toques que no son de un botón; la PlayerView de abajo nunca los ve
         mOverlay.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                mCloseCommentsTap = mFragment.isCommentsOpen();
+                mDownX = event.getRawX();
+                mDownY = event.getRawY();
+            }
+            if (mCloseCommentsTap) {
+                // Con la hoja abierta, tocar el video solo la cierra: ni pausa ni cambia de Short
+                if (event.getActionMasked() == MotionEvent.ACTION_UP
+                        && Math.hypot(event.getRawX() - mDownX, event.getRawY() - mDownY) <= mTouchSlop) {
+                    mFragment.closeComments();
+                }
+                return true;
+            }
             detector.onTouchEvent(event);
             handleDrag(event);
             return true;
@@ -435,6 +485,9 @@ class ShortsController {
                 enter();
             }
             trackHistory(video);
+            if (!TextUtils.equals(mVideoId, video.videoId)) {
+                onShortChanged(video.videoId);
+            }
             mVideoChanged = true;
             mProgress.setScaleX(0);
             refresh();
@@ -486,7 +539,132 @@ class ShortsController {
         params.height = ViewGroup.LayoutParams.MATCH_PARENT;
         mVideoBox.setLayoutParams(params);
         mList.setVisibility(View.GONE);
+        fitColumn();
         resetDrag(); // al girar, la tarjeta vuelve a su sitio y la miniatura se oculta
+    }
+
+    /** Acostado (poco alto) los cinco botones no caben a tamaño normal: se achican. Solo al entrar o girar. */
+    private void fitColumn() {
+        boolean compact = mFragment.getResources().getConfiguration().screenHeightDp < SHORT_SCREEN_DP;
+        if (compact == mCompact) {
+            return;
+        }
+        mCompact = compact;
+        float density = mFragment.getResources().getDisplayMetrics().density;
+        int icon = Math.round((compact ? 38 : 54) * density);
+        int iconPad = Math.round((compact ? 5 : 7) * density);
+        int itemPad = Math.round((compact ? 1 : 8) * density);
+        for (int i = 0; i < mColumn.getChildCount(); i++) {
+            LinearLayout item = (LinearLayout) mColumn.getChildAt(i);
+            item.setPadding(0, itemPad, 0, itemPad);
+            View image = item.getChildAt(0);
+            ViewGroup.LayoutParams params = image.getLayoutParams();
+            params.width = icon;
+            params.height = icon;
+            image.setLayoutParams(params);
+            image.setPadding(iconPad, iconPad, iconPad, iconPad);
+            ((TextView) item.getChildAt(1)).setTextSize(compact ? 12 : 15);
+        }
+        ViewGroup.MarginLayoutParams columnParams = (ViewGroup.MarginLayoutParams) mColumn.getLayoutParams();
+        columnParams.bottomMargin = Math.round((compact ? 8 : 24) * density);
+        mColumn.setLayoutParams(columnParams);
+    }
+
+    // ---- Silencio ----
+
+    /** El altavoz se ve solo en pausa; cargando (playWhenReady sigue en true) no parpadea. */
+    void onPlayerState(boolean playWhenReady, int playbackState) {
+        if (!mActive) {
+            return;
+        }
+        if (playWhenReady) {
+            mVolumeButton.setVisibility(View.GONE);
+        } else if (playbackState == Player.STATE_READY) {
+            mVolumeButton.setVisibility(View.VISIBLE);
+        }
+        if (playbackState == Player.STATE_READY) {
+            loadCounts();
+        }
+    }
+
+    private void toggleMute() {
+        if (mMuted) {
+            unmute();
+        } else {
+            mSavedVolume = mFragment.getVolume();
+            mFragment.setVolume(0);
+            mMuted = true; // después: con esto puesto, holdVolume retiene lo que se pida
+            paintVolume();
+        }
+    }
+
+    private void unmute() {
+        if (mMuted) {
+            mMuted = false;
+            mFragment.setVolume(mSavedVolume);
+            paintVolume();
+        }
+    }
+
+    /**
+     * :common vuelve a poner el volumen al cargar cada video (VideoStateController#restoreVolume). En silencio se
+     * anota para después y PlaybackFragment aplica 0, así no se escapa ni un instante de sonido.
+     */
+    boolean holdVolume(float volume) {
+        if (mMuted) {
+            mSavedVolume = volume;
+        }
+        return mMuted;
+    }
+
+    private void paintVolume() {
+        mVolumeButton.setImageResource(mMuted ? R.drawable.ic_volume_off : R.drawable.ic_volume_on);
+        mVolumeButton.setContentDescription(mFragment.getString(mMuted ? R.string.shorts_unmute : R.string.shorts_mute));
+    }
+
+    // ---- Contadores de comentarios y guardados ----
+
+    /** Short distinto: fuera los números y el altavoz del anterior. */
+    private void onShortChanged(String videoId) {
+        cancelCounts();
+        mVideoId = videoId;
+        mCountsRequested = false;
+        mCommentsCount.setText(null);
+        mSaveCount.setText(null);
+        mVolumeButton.setVisibility(View.GONE);
+        mHandler.postDelayed(mCountsFallback, COUNTS_FALLBACK_MS);
+    }
+
+    /** Una sola petición por Short, cuando el video ya está listo para no retrasarlo. Si falla, queda sin número. */
+    private void loadCounts() {
+        if (!mActive || mCountsRequested || mVideoId == null) {
+            return;
+        }
+        mCountsRequested = true;
+        mHandler.removeCallbacks(mCountsFallback);
+        final String videoId = mVideoId;
+        mCountsAction = YouTubeMediaItemService.instance().getReelCountsObserve(videoId).subscribe(
+                counts -> showCounts(videoId, counts),
+                error -> { }); // sin número y sin aviso
+    }
+
+    private void showCounts(String videoId, ReelCounts counts) {
+        if (TextUtils.equals(videoId, mVideoId)) {
+            mCommentsCount.setText(counts.getCommentCount());
+            mSaveCount.setText(counts.getSaveCount());
+        }
+    }
+
+    private void cancelCounts() {
+        mHandler.removeCallbacks(mCountsFallback);
+        RxHelper.disposeActions(mCountsAction);
+    }
+
+    /** Se cierra el reproductor. */
+    void release() {
+        cancelCounts();
+        mVideoId = null;
+        unmute();
     }
 
     private void enter() {
@@ -505,6 +683,11 @@ class ShortsController {
 
     private void exit() {
         mActive = false;
+        unmute(); // fuera de Shorts el volumen siempre vuelve
+        cancelCounts();
+        mVideoId = null;
+        mVolumeButton.setVisibility(View.GONE);
+        mFragment.closeComments();
         mFirstFramePending = false;
         resetDrag();
         mHistory.clear();

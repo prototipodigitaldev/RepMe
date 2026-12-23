@@ -131,13 +131,14 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     // Tras salir de pantalla completa se suelta el bloqueo de orientación en cuanto llega el giro a vertical
     private boolean mReleaseOrientationLock;
     private ShortsController mShorts;
+    private static final float SHORTS_COMMENTS_FRACTION = 0.63f; // alto de la hoja de comentarios sobre un Short
     // Chat en vivo (solo lectura): receptor activo, hoja y si el usuario la cerró con la X
     private ChatReceiver mChatReceiver;
     private ChatAdapter mChatAdapter;
     private View mChatSheet;
     private boolean mChatClosedByUser;
     // Panel de comentarios (solo lectura): sube sobre la lista inferior; el video sigue sonando arriba
-    private View mCommentsSheet;
+    private CommentsSheetLayout mCommentsSheet;
     private CommentsAdapter mCommentsAdapter;
     private RecyclerView mCommentsList;
     private boolean mCommentsOpen;
@@ -359,6 +360,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
         mCommentsSheet = mRoot.findViewById(R.id.comments_sheet);
         mCommentsHome = (ViewGroup) mCommentsSheet.getParent();
+        mCommentsSheet.setOnDragClose(this::closeComments);
         // En horizontal el panel va a la derecha: respeta recortes y barras igual que los controles
         ViewCompat.setOnApplyWindowInsetsListener(mCommentsSheet, (v, insets) -> {
             if (isLandscape()) {
@@ -532,6 +534,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             mCastSender.detach();
         }
         RxHelper.disposeActions(mCommentsAction);
+        if (mShorts != null) {
+            mShorts.release();
+        }
         MiniPlayerView.setCovered(false);
         if (mVelocity != null) {
             mVelocity.recycle();
@@ -692,6 +697,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         }
         mClosing = true;
         endMusicSession(); // salir del reproductor termina la sesión de Música
+        if (mShorts != null) {
+            mShorts.release(); // corta los contadores y devuelve el volumen
+        }
         // Cerrar desde el cuadro no debe traer otra pantalla ni mandar la app a segundo plano: ya se está en la principal
         boolean wasVisible = !mHidden && !mMini;
         releasePlayer();
@@ -764,6 +772,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             }
             updateMoreButton();
             updateAutoplayButton();
+            closeComments(); // al girar se cierran
             mShorts.applyLayout(); // modo Shorts: siempre a pantalla completa
             mShorts.coverUntilFirstFrame(mVideo); // girando antes del primer cuadro: applyLayout quitó el tapado
             return;
@@ -1065,7 +1074,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
     /** El video deja libre la columna lateral mientras haya un panel (comentarios o más videos) abierto en horizontal. */
     private void applySideMargin() {
-        boolean side = !mMini && isLandscape() && !(mShorts != null && mShorts.isActive()) && (mCommentsOpen || mMoreOpen);
+        boolean side = !mMini && isLandscape() && (mCommentsOpen || mMoreOpen); // en Shorts «Más videos» ya se cerró
         int margin = side ? sideWidthPx() : 0;
         ViewGroup.MarginLayoutParams videoLp = (ViewGroup.MarginLayoutParams) mVideoBox.getLayoutParams();
         if (videoLp.rightMargin != margin) {
@@ -1074,8 +1083,12 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         }
     }
 
+    boolean isCommentsOpen() {
+        return mCommentsOpen;
+    }
+
     /** Abre el panel y carga los comentarios del video actual (metadata para la clave, luego la primera tanda). */
-    private void openComments() {
+    void openComments() {
         Video video = mVideo;
         if (video == null || video.videoId == null || video.isLive || video.isUpcoming || mCommentsOpen) {
             return;
@@ -1109,7 +1122,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     }
 
     /** Cierra el panel y suelta la descarga y las filas; no toca el player. */
-    private void closeComments() {
+    void closeComments() {
         if (!mCommentsOpen) {
             return;
         }
@@ -1121,28 +1134,31 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
     private void updateCommentsSheet() {
         // En el cuadro no se ven (acostado el panel saldría a un costado); al agrandar vuelven
-        boolean show = mCommentsOpen && !mMini && !(mShorts != null && mShorts.isActive());
+        boolean show = mCommentsOpen && !mMini;
         boolean side = show && isLandscape();
+        // Short en vertical: hoja desde abajo por encima de su capa (la lista está escondida), con el video visible arriba
+        boolean overShorts = show && !side && mShorts != null && mShorts.isActive();
         // Horizontal: columna a la derecha (hija de la raíz) y el video se achica para no quedar debajo.
         // Vertical: de vuelta en su sitio, sobre la lista. Solo se reubica si cambió, nunca por cuadro
-        ViewGroup want = side ? (ViewGroup) mRoot : mCommentsHome;
-        int sideWidth = 0;
-        if (side) {
-            sideWidth = sideWidthPx();
-        }
-        if (mCommentsSheet.getParent() != want || (side && mCommentsSheet.getLayoutParams().width != sideWidth)) {
+        ViewGroup want = side || overShorts ? (ViewGroup) mRoot : mCommentsHome;
+        int width = side ? sideWidthPx() : ViewGroup.LayoutParams.MATCH_PARENT;
+        int height = overShorts ? Math.round(mRoot.getHeight() * SHORTS_COMMENTS_FRACTION) : ViewGroup.LayoutParams.MATCH_PARENT;
+        ViewGroup.LayoutParams current = mCommentsSheet.getLayoutParams();
+        if (mCommentsSheet.getParent() != want || current.width != width || current.height != height) {
             if (mCommentsSheet.getParent() != null) {
                 ((ViewGroup) mCommentsSheet.getParent()).removeView(mCommentsSheet);
             }
             if (side) {
                 mCommentsSheet.setBackgroundColor(0xFF212121);
-                want.addView(mCommentsSheet, new FrameLayout.LayoutParams(sideWidth, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
             } else {
                 mCommentsSheet.setBackgroundResource(R.drawable.bg_chat_sheet);
-                want.addView(mCommentsSheet, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             }
+            want.addView(mCommentsSheet, new FrameLayout.LayoutParams(width, height,
+                    side ? Gravity.END : overShorts ? Gravity.BOTTOM : Gravity.NO_GRAVITY));
             mCommentsSheet.requestApplyInsets();
         }
+        mCommentsSheet.reset(); // al abrir, cerrar o girar no debe quedar corrida
+        mCommentsSheet.setDragEnabled(!isLandscape());
         mCommentsSheet.setVisibility(show ? View.VISIBLE : View.GONE);
         applySideMargin();
     }
@@ -2819,6 +2835,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
                 if (mMini) {
                     updateMiniState();
                 }
+                if (mShorts != null) {
+                    mShorts.onPlayerState(playWhenReady, playbackState); // altavoz en pausa y contadores del Short
+                }
                 if (mCastPausePending && playWhenReady && playbackState == Player.STATE_READY) {
                     mCastPausePending = false;
                     mPlayer.setPlayWhenReady(false);
@@ -3521,7 +3540,8 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     @Override
     public void setVolume(float volume) {
         if (mExoPlayerController != null) {
-            mExoPlayerController.setVolume(volume);
+            // Short silenciado: se anota el volumen pedido y suena en 0 hasta que se reactive
+            mExoPlayerController.setVolume(mShorts != null && mShorts.holdVolume(volume) ? 0 : volume);
         }
     }
 

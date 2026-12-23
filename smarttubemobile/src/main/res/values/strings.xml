@@ -31,6 +31,10 @@
     <string name="shorts_like">Me gusta</string>
     <string name="shorts_dislike">No me gusta</string>
     <string name="shorts_share">Compartir</string>
+    <string name="shorts_comments">Comentarios</string>
+    <string name="shorts_save">Guardar</string>
+    <string name="shorts_mute">Silenciar</string>
+    <string name="shorts_unmute">Activar sonido</string>
     <string name="shorts_subscribe">Suscribirse</string>
     <string name="shorts_subscribed">Suscrito</string>
     <string name="mode_music">Canción</string>

@@ -1,5 +1,6 @@
 package com.liskovsoft.youtubeapi.browse.v2
 
+import com.google.gson.JsonObject
 import com.liskovsoft.youtubeapi.browse.v2.gen.*
 import com.liskovsoft.googlecommon.common.converters.gson.WithGson
 import com.liskovsoft.googlecommon.common.helpers.DefaultHeaders
@@ -82,6 +83,16 @@ internal interface BrowseApi {
     )
     @POST("https://www.youtube.com/youtubei/v1/reel/reel_item_watch")
     fun getReelResult(@Body reelQuery: String?): Call<ReelResult?>
+
+    // Contadores de un Short. Solo el cliente ANDROID da comentarios y guardados juntos.
+    // La máscara recorta la respuesta de ~460 KB comprimidos a ~9 KB
+    @Headers(
+        "Content-Type: application/json",
+        "User-Agent: " + DefaultHeaders.USER_AGENT_ANDROID,
+        "X-Goog-FieldMask: overlay"
+    )
+    @POST("https://www.youtube.com/youtubei/v1/reel/reel_item_watch")
+    fun getReelOverlay(@Body reelQuery: String?): Call<JsonObject?>
 
     @Headers(
         "Content-Type: application/json",

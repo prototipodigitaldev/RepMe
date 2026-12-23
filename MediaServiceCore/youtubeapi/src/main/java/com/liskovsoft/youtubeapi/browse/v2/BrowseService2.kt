@@ -1,6 +1,7 @@
 package com.liskovsoft.youtubeapi.browse.v2
 
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup
+import com.liskovsoft.mediaserviceinterfaces.data.ReelCounts
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem
 import com.liskovsoft.youtubeapi.browse.v2.gen.*
 import com.liskovsoft.youtubeapi.common.helpers.AppClient
@@ -133,6 +134,13 @@ internal open class BrowseService2 {
         val browseResult = mBrowseApi.getBrowseResultTV(BrowseApiHelper.getSubscriptionsQuery(options.clientTV))
 
         return RetrofitHelper.get(browseResult)?.let { it.getTabs()?.let { ChannelListMediaGroup(it, options, SORT_BY_NEW_CONTENT) } }
+    }
+
+    /** Comentarios y guardados de un Short. Sin credenciales de la cuenta: son datos públicos. */
+    fun getReelCounts(videoId: String): ReelCounts? {
+        val result = mBrowseApi.getReelOverlay(BrowseApiHelper.getReelCountsQuery(videoId))
+
+        return RetrofitHelper.get(result, false)?.let { parseReelCounts(it) }
     }
 
     fun getShorts(): MediaGroup? {

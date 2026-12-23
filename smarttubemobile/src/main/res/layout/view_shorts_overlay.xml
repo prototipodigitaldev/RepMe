@@ -20,7 +20,23 @@
         android:background="#FF0000"
         android:scaleX="0" />
 
+    <!-- Altavoz: solo con el Short en pausa (lo decide ShortsController) -->
+    <ImageButton
+        android:id="@+id/shorts_volume"
+        android:layout_width="54dp"
+        android:layout_height="54dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="27dp"
+        android:background="@drawable/bg_shorts_icon"
+        android:contentDescription="@string/shorts_mute"
+        android:padding="10dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_volume_on"
+        android:visibility="gone" />
+
     <LinearLayout
+        android:id="@+id/shorts_column"
         android:layout_width="84dp"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
@@ -90,6 +106,68 @@
                 android:shadowDy="1"
                 android:shadowRadius="4"
                 android:text="@string/shorts_dislike"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/shorts_comments"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/shorts_comments"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp">
+
+            <ImageView
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:background="@drawable/bg_shorts_icon"
+                android:importantForAccessibility="no"
+                android:padding="7dp"
+                android:src="@drawable/ic_comments" />
+
+            <TextView
+                android:id="@+id/shorts_comments_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:maxLines="1"
+                android:shadowColor="#80000000"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/shorts_save"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/shorts_save"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp">
+
+            <ImageView
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:background="@drawable/bg_shorts_icon"
+                android:importantForAccessibility="no"
+                android:padding="7dp"
+                android:src="@drawable/ic_bookmark_outline" />
+
+            <TextView
+                android:id="@+id/shorts_save_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:maxLines="1"
+                android:shadowColor="#80000000"
+                android:shadowDy="1"
+                android:shadowRadius="4"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
         </LinearLayout>
