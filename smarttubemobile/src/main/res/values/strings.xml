@@ -37,6 +37,10 @@
     <string name="shorts_unmute">Activar sonido</string>
     <string name="shorts_subscribe">Suscribirse</string>
     <string name="shorts_subscribed">Suscrito</string>
+    <string name="shorts_sound">Ver los Shorts con este sonido</string>
+    <string name="shorts_sound_back">Volver</string>
+    <string name="shorts_sound_error">No se pudieron cargar los Shorts</string>
+    <string name="shorts_sound_retry">Reintentar</string>
     <string name="mode_music">Canción</string>
     <string name="mode_video">Video</string>
     <string name="song_tab_next">Siguientes</string>

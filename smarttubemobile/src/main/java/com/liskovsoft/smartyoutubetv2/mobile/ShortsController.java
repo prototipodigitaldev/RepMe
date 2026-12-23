@@ -20,14 +20,21 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.MultiTransformation;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.load.resource.bitmap.CenterCrop;
+import com.bumptech.glide.load.resource.bitmap.RoundedCorners;
 import com.google.android.exoplayer2.Player;
 import com.google.android.exoplayer2.ui.PlayerView;
 import com.liskovsoft.mediaserviceinterfaces.data.ReelCounts;
+import com.liskovsoft.mediaserviceinterfaces.data.ShortsSound;
 import com.liskovsoft.sharedutils.rx.RxHelper;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
@@ -38,7 +45,7 @@ import io.reactivex.disposables.Disposable;
 
 /**
  * Modo Shorts del reproductor: video a pantalla completa, sin lista ni controles, con capa propia
- * (me gusta, no me gusta, comentarios, guardar, compartir, silencio en pausa, canal, título, progreso) y deslizar
+ * (me gusta, no me gusta, comentarios, guardar, compartir, sonido, silencio en pausa, canal, título, progreso) y deslizar
  * vertical para cambiar de video.
  * PlaybackFragment solo avisa de los eventos; aquí vive toda la lógica y el estado a restaurar.
  * Los botones usan la misma vía que la lista normal: PlaybackPresenter#onButtonClicked con el estado ACTUAL.
@@ -53,7 +60,7 @@ class ShortsController {
     private static final int SOURCE_TIMEOUT_MS = 10000;
     private static final int HISTORY_MAX = 20;
     private static final int COUNTS_FALLBACK_MS = 1500;   // por si el player ya estaba listo y no avisa
-    private static final int SHORT_SCREEN_DP = 560;       // menos alto que esto (acostado): columna compacta
+    private static final int SHORT_SCREEN_DP = 620;       // menos alto que esto (acostado): columna compacta
 
     private final PlaybackFragment mFragment;
     private final PlaybackPresenter mPresenter;
@@ -90,6 +97,13 @@ class ShortsController {
     private boolean mCloseCommentsTap;  // el gesto empezó con los comentarios abiertos: solo sirve para cerrarlos
     private boolean mCompact;
     private boolean mLandscapeColumn;
+    private final ImageView mSoundButton;
+    private ShortsSound mSound;         // sonido del Short actual, o null
+    private Disposable mSoundAction;
+    private ShortsSoundScreen mSoundScreen;
+    private boolean mResumeAfterSound;  // estaba reproduciendo al abrir la pantalla del sonido
+    // Shorts del sonido elegido: desde que se abre uno, «anterior» y «siguiente» salen de la cola de la app
+    private List<Video> mSoundQueue;
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final Runnable mTick = new Runnable() {
@@ -158,6 +172,8 @@ class ShortsController {
         mColumn = mOverlay.findViewById(R.id.shorts_column);
         mCommentsCount = mOverlay.findViewById(R.id.shorts_comments_count);
         mSaveCount = mOverlay.findViewById(R.id.shorts_save_count);
+        mSoundButton = mOverlay.findViewById(R.id.shorts_sound);
+        mSoundButton.setOnClickListener(v -> openSoundScreen());
 
         mVolumeButton.setOnClickListener(v -> toggleMute());
         mOverlay.findViewById(R.id.shorts_comments).setOnClickListener(v -> mFragment.openComments());
@@ -273,11 +289,39 @@ class ShortsController {
 
     /** Reel vecino que habría al arrastrar en esa dirección (dir 1 = siguiente, -1 = anterior), o null. */
     private Video neighbor(int dir) {
+        if (mSoundQueue != null) {
+            // La cola manda sobre el historial de aquí: así la miniatura es la del video que va a sonar
+            Video queued = dir > 0 ? Playlist.instance().getNext() : previousForPlayer();
+            if (queued != null || dir < 0) {
+                return queued;
+            }
+        }
         if (dir > 0) {
             return mFragment.getNextVideoOrFirstSuggestion();
         }
         int n = mHistory.size();
         return n >= 2 ? mHistory.get(n - 2) : null;
+    }
+
+    /** El mismo orden que SuggestionsController#getPrevious: primero el grupo del video y si no, la cola. */
+    private Video previousForPlayer() {
+        Video current = mFragment.getVideo();
+        VideoGroup group = current != null ? current.getGroup() : null;
+        if (group != null && !group.isEmpty()) {
+            Video previous = null;
+            for (Video item : group.getVideos()) {
+                if (item.equals(current)) {
+                    if (previous != null) {
+                        return previous;
+                    }
+                    break;
+                }
+                if (item.hasVideo() && !item.isUpcoming) {
+                    previous = item;
+                }
+            }
+        }
+        return Playlist.instance().getPrevious();
     }
 
     private void applyDrag(float dy) {
@@ -541,6 +585,9 @@ class ShortsController {
         mList.setVisibility(View.GONE);
         fitColumn();
         resetDrag(); // al girar, la tarjeta vuelve a su sitio y la miniatura se oculta
+        if (mSoundScreen != null) {
+            mSoundScreen.relayout();
+        }
     }
 
     /** Acostado (poco alto) los cinco botones no caben a tamaño normal: se achican. Solo al entrar o girar. */
@@ -554,7 +601,14 @@ class ShortsController {
         int icon = Math.round((compact ? 38 : 54) * density);
         int iconPad = Math.round((compact ? 5 : 7) * density);
         int itemPad = Math.round((compact ? 1 : 8) * density);
+        ViewGroup.LayoutParams soundParams = mSoundButton.getLayoutParams();
+        soundParams.width = Math.round((compact ? 32 : 44) * density);
+        soundParams.height = soundParams.width;
+        mSoundButton.setLayoutParams(soundParams);
         for (int i = 0; i < mColumn.getChildCount(); i++) {
+            if (mColumn.getChildAt(i) == mSoundButton) {
+                continue;
+            }
             LinearLayout item = (LinearLayout) mColumn.getChildAt(i);
             item.setPadding(0, itemPad, 0, itemPad);
             View image = item.getChildAt(0);
@@ -575,6 +629,11 @@ class ShortsController {
     /** El altavoz se ve solo en pausa; cargando (playWhenReady sigue en true) no parpadea. */
     void onPlayerState(boolean playWhenReady, int playbackState) {
         if (!mActive) {
+            return;
+        }
+        // Con la pantalla del sonido encima el Short no suena ni avanza (p. ej. al volver de segundo plano)
+        if (mSoundScreen != null && playWhenReady) {
+            mFragment.setPlayWhenReady(false);
             return;
         }
         if (playWhenReady) {
@@ -627,6 +686,8 @@ class ShortsController {
     /** Short distinto: fuera los números y el altavoz del anterior. */
     private void onShortChanged(String videoId) {
         cancelCounts();
+        closeSoundScreen(false); // era del Short anterior
+        clearSoundButton();
         mVideoId = videoId;
         mCountsRequested = false;
         mCommentsCount.setText(null);
@@ -646,6 +707,10 @@ class ShortsController {
         mCountsAction = YouTubeMediaItemService.instance().getReelCountsObserve(videoId).subscribe(
                 counts -> showCounts(videoId, counts),
                 error -> { }); // sin número y sin aviso
+        // El sonido va aparte (otro cliente de YouTube) pero en el mismo momento: una vez por Short
+        mSoundAction = YouTubeMediaItemService.instance().getShortsSoundObserve(videoId).subscribe(
+                sound -> showSound(videoId, sound),
+                error -> { }); // sin sonido no hay miniatura
     }
 
     private void showCounts(String videoId, ReelCounts counts) {
@@ -657,11 +722,106 @@ class ShortsController {
 
     private void cancelCounts() {
         mHandler.removeCallbacks(mCountsFallback);
-        RxHelper.disposeActions(mCountsAction);
+        RxHelper.disposeActions(mCountsAction, mSoundAction);
+    }
+
+    // ---- Sonido ----
+
+    private void showSound(String videoId, ShortsSound sound) {
+        if (!TextUtils.equals(videoId, mVideoId) || sound.getIconUrl() == null) {
+            return;
+        }
+        mSound = sound;
+        float density = mFragment.getResources().getDisplayMetrics().density;
+        int size = mSoundButton.getLayoutParams().width;
+        mSoundButton.setVisibility(View.VISIBLE);
+        Glide.with(mSoundButton)
+                .load(sound.getIconUrl())
+                .override(size, size)
+                .transform(new MultiTransformation<>(new CenterCrop(), new RoundedCorners(Math.round(7 * density))))
+                .diskCacheStrategy(DiskCacheStrategy.ALL)
+                .into(mSoundButton);
+    }
+
+    private void clearSoundButton() {
+        mSound = null;
+        Glide.with(mSoundButton).clear(mSoundButton);
+        mSoundButton.setVisibility(View.GONE);
+    }
+
+    private void openSoundScreen() {
+        if (mSound == null || mSoundScreen != null) {
+            return;
+        }
+        mFragment.closeComments();
+        mResumeAfterSound = mFragment.getPlayWhenReady();
+        mFragment.setPlayWhenReady(false);
+        mSoundScreen = new ShortsSoundScreen(mContent, mSound, new ShortsSoundScreen.Listener() {
+            @Override
+            public void onPick(List<Video> videos, int index) {
+                openFromSound(videos, index);
+            }
+
+            @Override
+            public void onBack() {
+                closeSoundScreen();
+            }
+        });
+    }
+
+    /** Atrás o la flecha: el Short sigue donde estaba. false si no estaba abierta. */
+    boolean closeSoundScreen() {
+        return closeSoundScreen(true);
+    }
+
+    private boolean closeSoundScreen(boolean resume) {
+        if (mSoundScreen == null) {
+            return false;
+        }
+        mSoundScreen.close();
+        mSoundScreen = null; // antes de reanudar: onPlayerState pausa mientras exista
+        if (resume && mResumeAfterSound) {
+            mFragment.setPlayWhenReady(true);
+        }
+        return true;
+    }
+
+    /**
+     * Abre uno de la cuadrícula dejando toda la lista en la cola de la app, en su orden y parada en el elegido: con eso
+     * «siguiente» y «anterior» de siempre recorren los Shorts del mismo sonido. La lista va justo después del Short que se
+     * estaba viendo, para que antes del primero se vuelva a él.
+     */
+    private void openFromSound(List<Video> videos, int index) {
+        Video video = videos.get(index);
+        closeSoundScreen(false);
+        Playlist playlist = Playlist.instance();
+        // Se aparta lo que había tras el actual para que la lista entre pegada a él. Vuelve detrás, menos lo que quedaba
+        // del sonido anterior (lo que el usuario puso en cola se respeta). Video#equals compara por contenido: addAll ya
+        // quita de su sitio viejo los que estén repetidos, incluido el Short actual si sale en la cuadrícula
+        List<Video> rest = new ArrayList<>();
+        if (playlist.getCurrent() != null && playlist.getAllAfterCurrent() != null) {
+            rest.addAll(playlist.getAllAfterCurrent());
+            playlist.removeAllAfterCurrent();
+        }
+        if (mSoundQueue != null) {
+            rest.removeAll(mSoundQueue);
+        }
+        rest.removeAll(videos);
+        mSoundQueue = new ArrayList<>(videos);
+        playlist.addAll(mSoundQueue);
+        playlist.addAll(rest);
+        playlist.setCurrent(video);
+        // Hasta su primer cuadro se ve su miniatura y no el Short anterior
+        expectFirstFrame();
+        mPresenter.openVideo(video);
+        coverUntilFirstFrame(video);
+        mFragment.setPlayWhenReady(true);
     }
 
     /** Se cierra el reproductor. */
     void release() {
+        closeSoundScreen(false);
+        mSoundQueue = null;
         cancelCounts();
         mVideoId = null;
         unmute();
@@ -684,6 +844,9 @@ class ShortsController {
     private void exit() {
         mActive = false;
         unmute(); // fuera de Shorts el volumen siempre vuelve
+        closeSoundScreen(false);
+        clearSoundButton();
+        mSoundQueue = null;
         cancelCounts();
         mVideoId = null;
         mVolumeButton.setVisibility(View.GONE);

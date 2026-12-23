@@ -2237,6 +2237,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
     /** Atrás (botón del sistema, la X de la barra superior o la pantalla Canción). */
     void handleBack() {
+        // La pantalla del sonido tapa todo: atrás cierra solo eso
+        if (mShorts != null && mShorts.closeSoundScreen()) {
+            return;
+        }
         if (mMoreOpen) {
             closeMore();
             return;

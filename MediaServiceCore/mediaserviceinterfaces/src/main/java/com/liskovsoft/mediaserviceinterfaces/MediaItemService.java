@@ -11,6 +11,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaItemStoryboard;
 import com.liskovsoft.mediaserviceinterfaces.data.SponsorSegment;
 import com.liskovsoft.mediaserviceinterfaces.data.PlaylistInfo;
 import com.liskovsoft.mediaserviceinterfaces.data.ReelCounts;
+import com.liskovsoft.mediaserviceinterfaces.data.ShortsSound;
 import io.reactivex.Observable;
 
 import java.util.List;
@@ -95,4 +96,6 @@ public interface MediaItemService {
     Observable<DislikeData> getDislikeDataObserve(String videoId);
     Observable<String> getUnlocalizedTitleObserve(String videoId);
     Observable<ReelCounts> getReelCountsObserve(String videoId);
+    Observable<ShortsSound> getShortsSoundObserve(String videoId);
+    Observable<List<MediaItem>> getShortsSoundVideosObserve(String token);
 }

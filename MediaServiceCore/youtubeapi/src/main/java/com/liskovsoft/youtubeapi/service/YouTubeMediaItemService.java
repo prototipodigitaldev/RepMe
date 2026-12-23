@@ -14,6 +14,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemStoryboard;
 import com.liskovsoft.mediaserviceinterfaces.data.PlaylistInfo;
 import com.liskovsoft.mediaserviceinterfaces.data.ReelCounts;
+import com.liskovsoft.mediaserviceinterfaces.data.ShortsSound;
 import com.liskovsoft.mediaserviceinterfaces.data.SponsorSegment;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
@@ -508,6 +509,16 @@ public class YouTubeMediaItemService implements MediaItemService {
     @Override
     public Observable<ReelCounts> getReelCountsObserve(String videoId) {
         return RxHelper.fromCallable(() -> BrowseService2Wrapper.INSTANCE.getReelCounts(videoId));
+    }
+
+    @Override
+    public Observable<ShortsSound> getShortsSoundObserve(String videoId) {
+        return RxHelper.fromCallable(() -> BrowseService2Wrapper.INSTANCE.getShortsSound(videoId));
+    }
+
+    @Override
+    public Observable<List<MediaItem>> getShortsSoundVideosObserve(String token) {
+        return RxHelper.fromCallable(() -> BrowseService2Wrapper.INSTANCE.getShortsSoundVideos(token));
     }
 
     private void checkSigned() {

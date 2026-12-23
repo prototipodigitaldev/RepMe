@@ -169,6 +169,11 @@ internal object BrowseApiHelper {
         return PostDataHelper.createQuery(AppClient.ANDROID.browseTemplate, details)
     }
 
+    fun getReelSoundQuery(videoId: String): String {
+        val details = String.format(REEL_COUNTS, videoId)
+        return PostDataHelper.createQuery(AppClient.WEB.browseTemplate, details)
+    }
+
     fun getReelContinuationQuery(client: AppClient, sequenceParams: String): String {
         val continuation = String.format(REEL_CONTINUATION, sequenceParams)
         return PostDataHelper.createQuery(client.browseTemplate, continuation)
