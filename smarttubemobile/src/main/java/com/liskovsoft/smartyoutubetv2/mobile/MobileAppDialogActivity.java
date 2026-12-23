@@ -7,7 +7,10 @@ import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.text.TextUtils;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.CheckBox;
@@ -49,6 +52,8 @@ public class MobileAppDialogActivity extends MotherActivity implements AppDialog
     private int mId;
     // Receptor de comentarios activo: se suelta al destruir para no retener la Activity
     private CommentsReceiver mCommentsReceiver;
+    // Lista de comentarios, si la hay: mientras pueda subir, el dedo sobre ella la desplaza y no arrastra la hoja
+    private RecyclerView mList;
 
     @Override
     public android.content.res.Resources getResources() {
@@ -129,7 +134,7 @@ public class MobileAppDialogActivity extends MotherActivity implements AppDialog
         FrameLayout outer = new FrameLayout(this);
         outer.setOnClickListener(v -> finish());
 
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = new DragSheet();
         scroll.setFillViewport(false);
         float r = dp(12);
         GradientDrawable sheet = new GradientDrawable();
@@ -144,8 +149,17 @@ public class MobileAppDialogActivity extends MotherActivity implements AppDialog
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(0, dp(8), 0, dp(8));
+        root.setPadding(0, 0, 0, dp(8));
         scroll.addView(root, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Agarradera: indica que la hoja se puede arrastrar hacia abajo
+        View handle = new View(this);
+        handle.setBackgroundResource(R.drawable.bg_settings_handle);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(36), dp(4));
+        hp.gravity = Gravity.CENTER_HORIZONTAL;
+        hp.topMargin = dp(10);
+        hp.bottomMargin = dp(8);
+        root.addView(handle, hp);
 
         mTitleView = new TextView(this);
         mTitleView.setTextColor(COLOR_TEXT);
@@ -168,6 +182,175 @@ public class MobileAppDialogActivity extends MotherActivity implements AppDialog
         root.addView(close, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         return outer;
+    }
+
+    /** ScrollView de la hoja que además se cierra arrastrándola hacia abajo (como MusicSheet.DragLayout). */
+    private final class DragSheet extends ScrollView {
+        private final int mSlop = ViewConfiguration.get(MobileAppDialogActivity.this).getScaledTouchSlop();
+        private final int mGrabZone = dp(48);
+        private final int[] mListPos = new int[2];
+        private float mDownY;
+        private boolean mDecided; // el gesto ya es arrastre o desplazamiento: no cambia hasta levantar el dedo
+        private boolean mDragging;
+        private boolean mFromGrab;
+        private boolean mOnList;
+        private boolean mClosing;
+        private VelocityTracker mVelocity;
+
+        DragSheet() {
+            super(MobileAppDialogActivity.this);
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (mClosing) {
+                return true;
+            }
+
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    mDownY = e.getRawY();
+                    mFromGrab = e.getY() < mGrabZone;
+                    mOnList = isOnList(e);
+                    mDragging = false;
+                    recycleVelocity();
+                    mVelocity = VelocityTracker.obtain();
+                    track(e);
+                    // true en el DOWN: estaba en fling, así que este gesto es de desplazamiento
+                    mDecided = super.onInterceptTouchEvent(e);
+                    return mDecided;
+                case MotionEvent.ACTION_MOVE:
+                    track(e);
+                    // Antes que super: ScrollView también intercepta y se quedaría con el gesto
+                    if (startsDrag(e)) {
+                        return true;
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    recycleVelocity();
+                    break;
+                default:
+                    break;
+            }
+
+            return super.onInterceptTouchEvent(e);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (mClosing) {
+                return true;
+            }
+
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE:
+                    if (!mDragging) {
+                        // Aquí llega directo cuando el DOWN cayó sin hijos clicables (título, agarradera)
+                        track(e);
+                        if (startsDrag(e)) {
+                            // super ya recibió el DOWN: se le cancela el gesto
+                            MotionEvent cancel = MotionEvent.obtain(e);
+                            cancel.setAction(MotionEvent.ACTION_CANCEL);
+                            super.onTouchEvent(cancel);
+                            cancel.recycle();
+                        }
+                    } else {
+                        track(e);
+                    }
+                    if (mDragging) {
+                        setTranslationY(Math.max(0f, e.getRawY() - mDownY));
+                        return true;
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (mDragging) {
+                        release(e);
+                        return true;
+                    }
+                    recycleVelocity();
+                    break;
+                default:
+                    if (mDragging) {
+                        return true;
+                    }
+                    break;
+            }
+
+            return super.onTouchEvent(e);
+        }
+
+        private boolean startsDrag(MotionEvent e) {
+            float dy = e.getRawY() - mDownY;
+
+            if (mDecided || Math.abs(dy) <= mSlop) {
+                return false;
+            }
+
+            mDecided = true;
+
+            if (dy > 0 && (mFromGrab || !canScrollVertically(-1)) && !(mOnList && mList != null && mList.canScrollVertically(-1))) {
+                mDragging = true;
+                animate().cancel();
+                mDownY = e.getRawY() - getTranslationY(); // sin salto al empezar
+            }
+
+            return mDragging;
+        }
+
+        private void release(MotionEvent e) {
+            float vy = 0f;
+
+            if (mVelocity != null) {
+                track(e);
+                mVelocity.computeCurrentVelocity(1000);
+                vy = mVelocity.getYVelocity();
+            }
+
+            recycleVelocity();
+            mDragging = false;
+
+            if (e.getActionMasked() == MotionEvent.ACTION_UP && (getTranslationY() > getHeight() * 0.3f || vy > 1500f)) {
+                mClosing = true;
+                animate().translationY(getHeight()).setDuration(140).withEndAction(() -> {
+                    finish(); // el de la Activity: avisa al presenter
+                    overridePendingTransition(0, 0); // la hoja ya salió: otra animación haría parpadeo
+                }).start();
+            } else {
+                animate().translationY(0f).setDuration(160).start();
+            }
+        }
+
+        private boolean isOnList(MotionEvent e) {
+            if (mList == null) {
+                return false;
+            }
+
+            mList.getLocationOnScreen(mListPos);
+            float x = e.getRawX() - mListPos[0];
+            float y = e.getRawY() - mListPos[1];
+
+            return x >= 0 && x < mList.getWidth() && y >= 0 && y < mList.getHeight();
+        }
+
+        // En coordenadas de pantalla: las de la vista se mueven con la hoja y la velocidad saldría casi nula
+        private void track(MotionEvent e) {
+            if (mVelocity != null) {
+                float dx = e.getRawX() - e.getX();
+                float dy = e.getRawY() - e.getY();
+                e.offsetLocation(dx, dy);
+                mVelocity.addMovement(e);
+                e.offsetLocation(-dx, -dy);
+            }
+        }
+
+        private void recycleVelocity() {
+            if (mVelocity != null) {
+                mVelocity.recycle();
+                mVelocity = null;
+            }
+        }
     }
 
     private View divider() {
@@ -213,6 +396,7 @@ public class MobileAppDialogActivity extends MotherActivity implements AppDialog
         }
 
         mContent.removeAllViews();
+        mList = null;
 
         // Con una sola categoría y sin título propio, su nombre hace de título del diálogo
         boolean single = categories != null && categories.size() == 1;
@@ -305,6 +489,7 @@ public class MobileAppDialogActivity extends MotherActivity implements AppDialog
 
         mCommentsReceiver = category.options.get(0).getCommentsReceiver();
         adapter.attach(mCommentsReceiver, list);
+        mList = list;
     }
 
     private void addRadioList(OptionCategory category) {

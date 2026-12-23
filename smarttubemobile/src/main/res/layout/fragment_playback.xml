@@ -75,4 +75,60 @@
         android:layout_width="wrap_content"
         android:layout_height="match_parent"
         android:layout_gravity="end" />
+
+    <!-- Controles del cuadro flotante de video: MiniVideoController le da el tamaño y el lugar. Tocarlo agranda.
+         elevation: va por encima del video, que sube sobre la lista -->
+    <FrameLayout
+        android:id="@+id/playback_mini"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:contentDescription="@string/mobile_mini_video_expand"
+        android:elevation="8dp"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/playback_mini_toggle"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_gravity="top|start"
+            android:layout_margin="4dp"
+            android:background="@drawable/bg_scrim_circle"
+            android:contentDescription="@string/playback_pause"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_mini_pause" />
+
+        <ImageButton
+            android:id="@+id/playback_mini_close"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="4dp"
+            android:background="@drawable/bg_scrim_circle"
+            android:contentDescription="@string/mobile_dialog_close"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_mini_close" />
+
+        <!-- Línea de avance: búfer en gris claro y lo visto en rojo, estirados con scaleX (sin relayout) -->
+        <View
+            android:id="@+id/playback_mini_buffered"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:layout_gravity="bottom"
+            android:background="#B3FFFFFF"
+            android:scaleX="0"
+            android:transformPivotX="0dp" />
+
+        <View
+            android:id="@+id/playback_mini_played"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:layout_gravity="bottom"
+            android:background="#FF0000"
+            android:scaleX="0"
+            android:transformPivotX="0dp" />
+    </FrameLayout>
 </FrameLayout>

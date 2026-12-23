@@ -68,7 +68,8 @@ internal data class PlayerResult(
     ) {
         data class PlayerMicroformatRenderer(
             val liveBroadcastDetails: LiveBroadcastDetails?,
-            val uploadDate: String?
+            val uploadDate: String?,
+            val category: String?
         ) {
             data class LiveBroadcastDetails(
                 val startTimestamp: String?
@@ -184,5 +185,6 @@ internal data class VideoDetails(
     val isLiveDvrEnabled: Boolean?,
     val isOwnerViewing: Boolean?,
     val thumbnail: ThumbnailItem?,
-    val isLowLatencyLiveStream: Boolean?
+    val isLowLatencyLiveStream: Boolean?,
+    val musicVideoType: String?
 )

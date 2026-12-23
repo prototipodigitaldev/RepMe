@@ -87,6 +87,9 @@ public class VideoInfo {
     @JsonPath("$.microformat.playerMicroformatRenderer.uploadDate")
     private String mUploadDate;
 
+    @JsonPath("$.microformat.playerMicroformatRenderer.category")
+    private String mCategory;
+
     @JsonPath("$.playerConfig.audioConfig.loudnessDb")
     private float mLoudnessDb;
 
@@ -169,6 +172,10 @@ public class VideoInfo {
 
     public VideoDetails getVideoDetails() {
         return mVideoDetails;
+    }
+
+    public boolean isMusic() {
+        return VideoDetails.isMusic(mVideoDetails != null ? mVideoDetails.getMusicVideoType() : null, mCategory);
     }
 
     public String getEventId() {

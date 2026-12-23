@@ -33,6 +33,7 @@ public class SponsorBlockData {
     private boolean mIsDontSkipSegmentAgainEnabled;
     private boolean mIsPaidContentNotificationEnabled;
     private long mIgnoredDurationMs;
+    private boolean mIsMusicSkipDisabled;
     private Map<String, Integer> mSegmentLocalizedMapping;
     private Map<String, Integer> mSegmentColorMapping;
     private Set<String> mAllCategories;
@@ -224,6 +225,15 @@ public class SponsorBlockData {
         persistState();
     }
 
+    public boolean isMusicSkipDisabled() {
+        return mIsMusicSkipDisabled;
+    }
+
+    public void setMusicSkipDisabled(boolean disabled) {
+        mIsMusicSkipDisabled = disabled;
+        persistState();
+    }
+
     public long getIgnoredDurationMs() {
         return mIgnoredDurationMs;
     }
@@ -256,6 +266,7 @@ public class SponsorBlockData {
         String excludedChannels = Helpers.parseStr(split, 9);
         mIsPaidContentNotificationEnabled = Helpers.parseBoolean(split, 10, false);
         mIgnoredDurationMs = Helpers.parseLong(split, 11, 5_000);
+        mIsMusicSkipDisabled = Helpers.parseBoolean(split, 12, true);
 
         if (colorCategories != null) {
             String[] categoriesArr = Helpers.splitArray(colorCategories);
@@ -301,6 +312,22 @@ public class SponsorBlockData {
                 }
             }
         }
+
+        // Datos sin el índice 12: instalación nueva o anterior a este ajuste. «Sin música» pasa a venir apagado.
+        // Cualquier cambio del usuario guarda el índice 12, así que esto ya no vuelve a pisar lo que elija.
+        if (Helpers.parseStr(split, 12) == null) {
+            for (SegmentAction action : mActions) {
+                if (SponsorSegment.CATEGORY_MUSIC_OFF_TOPIC.equals(action.segmentCategory)) {
+                    action.actionType = ACTION_DO_NOTHING;
+                }
+            }
+            // Apagadas tampoco deben marcarse en la barra ni pedirse (getEnabledCategories suma los colores)
+            for (String category : new String[]{SponsorSegment.CATEGORY_FILLER, SponsorSegment.CATEGORY_MUSIC_OFF_TOPIC}) {
+                if (getAction(category) == ACTION_DO_NOTHING) {
+                    mColorCategories.remove(category);
+                }
+            }
+        }
     }
 
     private void persistState() {
@@ -311,7 +338,7 @@ public class SponsorBlockData {
         mAppPrefs.setData(SPONSOR_BLOCK_DATA, Helpers.mergeData(
                 mIsSponsorBlockEnabled, null, null, null,
                 null, null, actions, colorCategories, mIsDontSkipSegmentAgainEnabled,
-                excludedChannels, mIsPaidContentNotificationEnabled, mIgnoredDurationMs
+                excludedChannels, mIsPaidContentNotificationEnabled, mIgnoredDurationMs, mIsMusicSkipDisabled
         ));
     }
 }

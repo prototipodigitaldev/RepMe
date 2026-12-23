@@ -13,6 +13,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.SwitchCompat;
 
+import com.liskovsoft.mediaserviceinterfaces.data.SponsorSegment;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerConstants;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory;
@@ -22,6 +23,7 @@ import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SearchData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.SponsorBlockData;
 import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
 
 import java.util.ArrayList;
@@ -66,6 +68,7 @@ public class SettingsActivity extends MobileActivity {
         buildAppearance();
         buildQuality();
         buildPlayback();
+        buildSkipSegments();
         buildSubtitles();
         buildLiveChat();
     }
@@ -173,11 +176,66 @@ public class SettingsActivity extends MobileActivity {
                 mPlayerData.setBackgroundMode(on ? PlayerConstants.BACKGROUND_MODE_SOUND : PlayerConstants.BACKGROUND_MODE_DEFAULT));
 
         addSwitch(R.string.set_autoplay, () -> MobileSettings.isAutoplayEnabled(this), on -> MobileSettings.setAutoplayEnabled(this, on));
+        addSwitch(R.string.set_mini_player, () -> MobileSettings.isMiniPlayerEnabled(this), on -> MobileSettings.setMiniPlayerEnabled(this, on));
 
         addRow(R.string.set_double_tap, () -> getString(R.string.set_seconds, seekSeconds()), this::showSeekChoice);
 
         addRow(R.string.set_video_fit, () -> selectedTitle(fitOptions(), getString(R.string.set_fit_fit)),
                 () -> showOptions(R.string.set_video_fit, fitOptions(), null));
+    }
+
+    // Cada interruptor agrupa varias categorías de SponsorBlock
+    private static final String[] SKIP_ADS = {SponsorSegment.CATEGORY_SPONSOR, SponsorSegment.CATEGORY_SELF_PROMO,
+            SponsorSegment.CATEGORY_INTERACTION};
+    private static final String[] SKIP_INTROS = {SponsorSegment.CATEGORY_INTRO, SponsorSegment.CATEGORY_OUTRO,
+            SponsorSegment.CATEGORY_PREVIEW_RECAP};
+    private static final String[] SKIP_FILLER = {SponsorSegment.CATEGORY_FILLER, SponsorSegment.CATEGORY_MUSIC_OFF_TOPIC};
+
+    private void buildSkipSegments() {
+        SponsorBlockData data = SponsorBlockData.instance(this);
+        addGroup(R.string.set_group_skip);
+        addSwitch(R.string.set_skip_not_in_music, data::isMusicSkipDisabled, data::setMusicSkipDisabled);
+        addSkipSwitch(R.string.set_skip_ads, R.string.set_skip_ads_hint, SKIP_ADS);
+        addSkipSwitch(R.string.set_skip_intros, R.string.set_skip_intros_hint, SKIP_INTROS);
+        addSkipSwitch(R.string.set_skip_filler, R.string.set_skip_filler_hint, SKIP_FILLER);
+    }
+
+    private void addSkipSwitch(int title, int hint, String[] categories) {
+        SponsorBlockData data = SponsorBlockData.instance(this);
+        addSwitch(title, hint, () -> isSkipping(data, categories), on -> {
+            if (on && !data.isSponsorBlockEnabled()) {
+                // Apagado del todo, los tres se ven apagados: al encender uno no deben revivir los otros
+                setSkipping(data, SKIP_ADS, false);
+                setSkipping(data, SKIP_INTROS, false);
+                setSkipping(data, SKIP_FILLER, false);
+                data.setSponsorBlockEnabled(true);
+            }
+            setSkipping(data, categories, on);
+        });
+    }
+
+    private static boolean isSkipping(SponsorBlockData data, String[] categories) {
+        if (!data.isSponsorBlockEnabled()) {
+            return false;
+        }
+        for (String category : categories) {
+            if (data.getAction(category) != SponsorBlockData.ACTION_DO_NOTHING) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void setSkipping(SponsorBlockData data, String[] categories, boolean on) {
+        for (String category : categories) {
+            data.setAction(category, on ? SponsorBlockData.ACTION_SKIP_WITH_TOAST : SponsorBlockData.ACTION_DO_NOTHING);
+            // La marca en la barra va con el salto: apagada no se pinta ni se pide al servidor
+            if (on) {
+                data.enableColorMarker(category);
+            } else {
+                data.disableColorMarker(category);
+            }
+        }
     }
 
     private void buildSubtitles() {

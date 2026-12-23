@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tarjeta 9:16; el alto lo pone ShortsSoundScreen según el ancho de la columna -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="220dp"
+    android:padding="1dp">
+
+    <ImageView
+        android:id="@+id/sound_video_thumb"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#272727"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/sound_video_views"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_margin="6dp"
+        android:maxLines="1"
+        android:shadowColor="#FF000000"
+        android:shadowDy="1"
+        android:shadowRadius="4"
+        android:textColor="#FFFFFF"
+        android:textSize="12sp" />
+</FrameLayout>

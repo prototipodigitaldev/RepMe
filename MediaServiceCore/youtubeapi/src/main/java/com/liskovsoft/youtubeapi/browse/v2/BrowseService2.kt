@@ -1,6 +1,8 @@
 package com.liskovsoft.youtubeapi.browse.v2
 
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup
+import com.liskovsoft.mediaserviceinterfaces.data.ReelCounts
+import com.liskovsoft.mediaserviceinterfaces.data.ShortsSound
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem
 import com.liskovsoft.youtubeapi.browse.v2.gen.*
 import com.liskovsoft.youtubeapi.common.helpers.AppClient
@@ -133,6 +135,28 @@ internal open class BrowseService2 {
         val browseResult = mBrowseApi.getBrowseResultTV(BrowseApiHelper.getSubscriptionsQuery(options.clientTV))
 
         return RetrofitHelper.get(browseResult)?.let { it.getTabs()?.let { ChannelListMediaGroup(it, options, SORT_BY_NEW_CONTENT) } }
+    }
+
+    /** Comentarios y guardados de un Short. Sin credenciales de la cuenta: son datos públicos. */
+    fun getReelCounts(videoId: String): ReelCounts? {
+        val result = mBrowseApi.getReelOverlay(BrowseApiHelper.getReelCountsQuery(videoId))
+
+        return RetrofitHelper.get(result, false)?.let { parseReelCounts(it) }
+    }
+
+    /** Sonido de un Short. Sin credenciales, como los contadores: son datos públicos. */
+    fun getShortsSound(videoId: String): ShortsSound? {
+        val result = mBrowseApi.getReelSound(BrowseApiHelper.getReelSoundQuery(videoId))
+
+        return RetrofitHelper.get(result, false)?.let { parseShortsSound(it) }
+    }
+
+    /** Primera tanda (~24) de Shorts con ese sonido; la siguiente llega vacía, no se pagina. */
+    fun getShortsSoundVideos(token: String): List<MediaItem>? {
+        val query = BrowseApiHelper.getReelContinuation2Query(AppClient.WEB, token)
+        val result = mBrowseApi.getShortsSoundVideos(query)
+
+        return RetrofitHelper.get(result, false)?.let { parseShortsSoundVideos(it) }
     }
 
     fun getShorts(): MediaGroup? {

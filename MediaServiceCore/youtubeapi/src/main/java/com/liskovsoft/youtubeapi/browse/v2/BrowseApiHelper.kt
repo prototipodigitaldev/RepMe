@@ -53,6 +53,7 @@ internal object BrowseApiHelper {
     private const val NEWS = "\"browseId\":\"FEtopics_news\""
     private const val REEL = "\"disablePlayerResponse\":true,\"inputType\":\"REEL_WATCH_INPUT_TYPE_SEEDLESS\",\"params\":\"CA8%3D\""
     private const val REEL_DETAILS = "\"disablePlayerResponse\":true,\"params\":\"%s\",\"playerRequest\":{\"videoId\":\"%s\"}"
+    private const val REEL_COUNTS = "\"disablePlayerResponse\":true,\"playerRequest\":{\"videoId\":\"%s\"}"
     private const val REEL_CONTINUATION = "\"sequenceParams\":\"%s\""
     private const val CONTINUATION = "\"continuation\":\"%s\""
 
@@ -161,6 +162,16 @@ internal object BrowseApiHelper {
     fun getReelDetailsQuery(client: AppClient, videoId: String, params: String): String {
         val details = String.format(REEL_DETAILS, params, videoId)
         return PostDataHelper.createQuery(client.browseTemplate, details)
+    }
+
+    fun getReelCountsQuery(videoId: String): String {
+        val details = String.format(REEL_COUNTS, videoId)
+        return PostDataHelper.createQuery(AppClient.ANDROID.browseTemplate, details)
+    }
+
+    fun getReelSoundQuery(videoId: String): String {
+        val details = String.format(REEL_COUNTS, videoId)
+        return PostDataHelper.createQuery(AppClient.WEB.browseTemplate, details)
     }
 
     fun getReelContinuationQuery(client: AppClient, sequenceParams: String): String {

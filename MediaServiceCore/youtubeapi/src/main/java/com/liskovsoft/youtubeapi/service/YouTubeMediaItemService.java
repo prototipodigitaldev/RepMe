@@ -13,6 +13,8 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemStoryboard;
 import com.liskovsoft.mediaserviceinterfaces.data.PlaylistInfo;
+import com.liskovsoft.mediaserviceinterfaces.data.ReelCounts;
+import com.liskovsoft.mediaserviceinterfaces.data.ShortsSound;
 import com.liskovsoft.mediaserviceinterfaces.data.SponsorSegment;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
@@ -21,6 +23,7 @@ import com.liskovsoft.youtubeapi.actions.ActionsService;
 import com.liskovsoft.youtubeapi.actions.ActionsServiceWrapper;
 import com.liskovsoft.youtubeapi.block.SponsorBlockService;
 import com.liskovsoft.youtubeapi.block.data.SegmentList;
+import com.liskovsoft.youtubeapi.browse.v2.BrowseService2Wrapper;
 import com.liskovsoft.youtubeapi.common.models.impl.mediaitem.BaseMediaItem;
 import com.liskovsoft.youtubeapi.dearrow.DeArrowService;
 import com.liskovsoft.youtubeapi.feedback.FeedbackService;
@@ -501,6 +504,21 @@ public class YouTubeMediaItemService implements MediaItemService {
     @Override
     public Observable<String> getUnlocalizedTitleObserve(String videoId) {
         return RxHelper.fromCallable(() -> getWatchNextService().getUnlocalizedTitle(videoId));
+    }
+
+    @Override
+    public Observable<ReelCounts> getReelCountsObserve(String videoId) {
+        return RxHelper.fromCallable(() -> BrowseService2Wrapper.INSTANCE.getReelCounts(videoId));
+    }
+
+    @Override
+    public Observable<ShortsSound> getShortsSoundObserve(String videoId) {
+        return RxHelper.fromCallable(() -> BrowseService2Wrapper.INSTANCE.getShortsSound(videoId));
+    }
+
+    @Override
+    public Observable<List<MediaItem>> getShortsSoundVideosObserve(String token) {
+        return RxHelper.fromCallable(() -> BrowseService2Wrapper.INSTANCE.getShortsSoundVideos(token));
     }
 
     private void checkSigned() {

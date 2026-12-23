@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Panel de comentarios: sube sobre la lista inferior del reproductor (mismo patrón que el chat en vivo) -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.liskovsoft.smartyoutubetv2.mobile.CommentsSheetLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/comments_sheet"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -75,4 +75,4 @@
             android:textColor="#AAAAAA"
             android:textSize="14sp" />
     </FrameLayout>
-</LinearLayout>
+</com.liskovsoft.smartyoutubetv2.mobile.CommentsSheetLayout>

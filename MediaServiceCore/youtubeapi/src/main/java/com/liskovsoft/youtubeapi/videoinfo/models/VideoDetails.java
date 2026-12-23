@@ -32,6 +32,21 @@ public class VideoDetails {
     private List<Thumbnail> mThumbnails;
     @JsonPath("$.isLowLatencyLiveStream")
     private boolean mIsLowLatencyLiveStream;
+    @JsonPath("$.musicVideoType")
+    private String mMusicVideoType;
+
+    /**
+     * Ningún cliente trae las dos señales: TV manda musicVideoType y WEB la categoría del microformat
+     * (en inglés aunque se pida en otro idioma). Los pódcast usan el mismo campo pero no son música.
+     */
+    public static boolean isMusic(String musicVideoType, String category) {
+        return "Music".equals(category)
+                || (musicVideoType != null && !"MUSIC_VIDEO_TYPE_PODCAST_EPISODE".equals(musicVideoType));
+    }
+
+    public String getMusicVideoType() {
+        return mMusicVideoType;
+    }
 
     public String getLengthSeconds() {
         return mLengthSeconds;

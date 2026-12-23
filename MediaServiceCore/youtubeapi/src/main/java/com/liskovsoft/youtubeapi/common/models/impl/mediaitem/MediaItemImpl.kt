@@ -114,6 +114,17 @@ internal class ShortsMediaItem(private val reel: ReelWatchEndpoint?, private val
     private fun getThumbnails() = reel?.getThumbnails() ?: reelDetails.getThumbnails()
 }
 
+/** Tarjeta de la lista de Shorts de un sonido (ver ShortsSoundParser). */
+internal class SoundShortsMediaItem(private val id: String, private val name: String?, private val views: String?,
+                                    private val thumbnail: String?): BaseMediaItem() {
+    override val videoIdItem by lazy { id }
+    override val titleItem by lazy { name }
+    override val secondTitleItem by lazy { views }
+    override val cardThumbImageUrl by lazy { thumbnail }
+    override val backgroundThumbImageUrl by lazy { thumbnail }
+    override val isShortsItem by lazy { true }
+}
+
 internal class NotificationMediaItem(private val item: NotificationItem): BaseMediaItem() {
     override val videoIdItem by lazy { item.getVideoId() }
     override val cardThumbImageUrl by lazy { item.getThumbnails()?.getOptimalResThumbnailUrl() }

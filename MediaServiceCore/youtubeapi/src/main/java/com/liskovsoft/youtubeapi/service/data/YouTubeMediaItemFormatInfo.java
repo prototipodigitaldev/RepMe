@@ -54,6 +54,7 @@ public class YouTubeMediaItemFormatInfo implements MediaItemFormatInfo {
     private String mPlayabilityStatus;
     private String mStartTimestamp;
     private String mUploadDate;
+    private boolean mIsMusic;
     private long mStartTimeMs;
     private int mStartSegmentNum;
     private int mSegmentDurationUs;
@@ -133,6 +134,7 @@ public class YouTubeMediaItemFormatInfo implements MediaItemFormatInfo {
         formatInfo.mIsStreamSeekable = videoInfo.isHfr() || videoInfo.isStreamSeekable();
         formatInfo.mStartTimestamp = videoInfo.getStartTimestamp();
         formatInfo.mUploadDate = videoInfo.getUploadDate();
+        formatInfo.mIsMusic = videoInfo.isMusic();
         formatInfo.mStartTimeMs = videoInfo.getStartTimeMs();
         formatInfo.mStartSegmentNum = videoInfo.getStartSegmentNum();
         formatInfo.mSegmentDurationUs = videoInfo.getSegmentDurationUs();
@@ -404,6 +406,11 @@ public class YouTubeMediaItemFormatInfo implements MediaItemFormatInfo {
     @Override
     public String getUploadDate() {
         return mUploadDate;
+    }
+
+    @Override
+    public boolean isMusic() {
+        return mIsMusic;
     }
 
     @Override

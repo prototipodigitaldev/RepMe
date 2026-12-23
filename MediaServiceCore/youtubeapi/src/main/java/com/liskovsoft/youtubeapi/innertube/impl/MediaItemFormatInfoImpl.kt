@@ -30,6 +30,7 @@ import com.liskovsoft.youtubeapi.innertube.utils.getStoryboardSpec
 import com.liskovsoft.youtubeapi.innertube.utils.getTrailerVideoId
 import com.liskovsoft.youtubeapi.innertube.utils.getUploadDate
 import com.liskovsoft.youtubeapi.innertube.utils.getVideoPlaybackUstreamerConfig
+import com.liskovsoft.youtubeapi.videoinfo.models.VideoDetails
 import com.liskovsoft.youtubeapi.innertube.utils.getWatchTimeUrl
 import com.liskovsoft.youtubeapi.innertube.utils.isPlayableInEmbed
 import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItemStoryboard
@@ -249,6 +250,8 @@ internal data class MediaItemFormatInfoImpl(private val playerResult: PlayerResu
     override fun getStartTimestamp() = _startTimestamp
 
     override fun getUploadDate() = _uploadDate
+
+    override fun isMusic() = VideoDetails.isMusic(videoDetails?.musicVideoType, playerResult.microformat?.playerMicroformatRenderer?.category)
 
     override fun getStartTimeMs() = _startTimeMs
 
