@@ -40,6 +40,8 @@ class ShortsController {
     private static final int COMPLETE_VELOCITY_DP = 300;  // dp/s: un deslizón rápido también cambia aunque el arrastre sea corto
     private static final int ANIM_MS = 220;
     private static final int FIRST_FRAME_TIMEOUT_MS = 3000;
+    // Desde el cuadro aún faltan los datos del video: mientras tanto el anterior sigue reproduciendo y no se puede destapar
+    private static final int SOURCE_TIMEOUT_MS = 10000;
     private static final int HISTORY_MAX = 20;
 
     private final PlaybackFragment mFragment;
@@ -88,6 +90,7 @@ class ShortsController {
     private boolean mWaiting;       // reel nuevo pedido, esperando su primer cuadro
     private boolean mVideoChanged;  // ya llegó onVideo del reel nuevo
     private boolean mSourceChanged; // el reproductor ya recibió la fuente nueva (un seek también dispara «primer cuadro»)
+    private boolean mFirstFramePending; // Short abierto con el cuadro puesto: el TextureView aún muestra el video anterior
     private int mThumbDir;          // 1 = miniatura del siguiente (entra por abajo), -1 = anterior (por arriba), 0 = ninguna
     private int mPendingDir;
     private float mTy;              // desplazamiento actual de la tarjeta
@@ -346,16 +349,52 @@ class ShortsController {
 
     /** Llegó una fuente nueva al reproductor (la reenvía PlaybackFragment). */
     void onSourceChanged() {
-        if (mWaiting) {
+        if (mWaiting || mFirstFramePending) {
+            if (!mSourceChanged && mWaiting && mFirstFramePending) {
+                // Llegó la fuente del Short tapado: desde aquí solo falta su primer cuadro
+                mHandler.removeCallbacks(mFirstFrameTimeout);
+                mHandler.postDelayed(mFirstFrameTimeout, FIRST_FRAME_TIMEOUT_MS);
+            }
             mSourceChanged = true;
         }
     }
 
     /** Primer cuadro del reproductor (lo reenvía PlaybackFragment). Solo vale si ya cambió el video. */
     void onFirstFrame() {
+        if (mFirstFramePending && mSourceChanged) {
+            mFirstFramePending = false;
+        }
         if (mWaiting && mVideoChanged && mSourceChanged) {
             finishWait();
         }
+    }
+
+    /** Se pidió un Short con el cuadro puesto: hasta su primer cuadro, lo pintado sigue siendo el video anterior. */
+    void expectFirstFrame() {
+        mFirstFramePending = true;
+        mSourceChanged = false;
+    }
+
+    /** Lo pedido en el cuadro ya no es un Short. */
+    void forgetFirstFrame() {
+        mFirstFramePending = false;
+    }
+
+    /**
+     * Al agrandar (o girar) antes de ese primer cuadro, la miniatura tapa el video sin mover nada: va encima de él y debajo
+     * de la capa, así los botones y el título se ven desde ya y no depende del alto (al girar aún es el anterior).
+     * mSourceChanged no se toca: la fuente pudo llegar mientras todavía era cuadro.
+     */
+    void coverUntilFirstFrame(Video video) {
+        if (!mActive || !mFirstFramePending) {
+            return;
+        }
+        mWaiting = true;
+        mVideoChanged = true;
+        mHandler.removeCallbacks(mFirstFrameTimeout);
+        mHandler.postDelayed(mFirstFrameTimeout, mSourceChanged ? FIRST_FRAME_TIMEOUT_MS : SOURCE_TIMEOUT_MS);
+        setThumbDir(1, video);
+        mThumb.setTranslationY(0);
     }
 
     /** Vuelve la tarjeta a su sitio (ya con la info del reel nuevo) y quita la miniatura en el mismo cuadro. */
@@ -365,6 +404,7 @@ class ShortsController {
             return;
         }
         mWaiting = false;
+        mFirstFramePending = false; // con el tope de tiempo vencido tampoco se vuelve a tapar
         if (mActive) {
             refresh();
         }
@@ -465,6 +505,7 @@ class ShortsController {
 
     private void exit() {
         mActive = false;
+        mFirstFramePending = false;
         resetDrag();
         mHistory.clear();
         mHandler.removeCallbacks(mTick);

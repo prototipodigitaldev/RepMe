@@ -375,6 +375,13 @@ public class BrowseFragment extends Fragment implements BrowseView {
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), mBackCallback);
         mDrawer.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
             @Override
+            public void onDrawerSlide(@NonNull View drawerView, float slideOffset) {
+                if (getActivity() instanceof MainActivity) {
+                    ((MainActivity) getActivity()).onDrawerSlide(slideOffset); // el cuadro de video se aparta
+                }
+            }
+
+            @Override
             public void onDrawerOpened(@NonNull View drawerView) {
                 mBackCallback.setEnabled(true);
             }

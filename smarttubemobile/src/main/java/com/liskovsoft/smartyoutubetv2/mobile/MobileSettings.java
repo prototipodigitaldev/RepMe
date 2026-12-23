@@ -18,6 +18,7 @@ final class MobileSettings {
     private static final String PREFS = "mobile_settings";
     private static final String KEY_THEME = "theme_mode";
     private static final String KEY_AUTOPLAY = "autoplay_video";
+    private static final String KEY_MINI_PLAYER = "mini_player_video";
     private static final String KEY_DATA_SAVER = "data_saver";
     private static final String KEY_AUDIO_LOW = "audio_quality_low";
     private static final String KEY_MUSIC_DATA_HEIGHT = "music_data_video_height";
@@ -27,6 +28,7 @@ final class MobileSettings {
     private static boolean sLastMusicLoaded;
     // Caché: se consulta en cada fin de video
     private static int sAutoplay = -1;
+    private static int sMiniPlayer = -1;
 
     // Caché en memoria: se consulta en cada attachBaseContext y no hace falta leer el disco cada vez
     private static int sTheme = -1;
@@ -61,6 +63,19 @@ final class MobileSettings {
     static void setAutoplayEnabled(Context context, boolean enabled) {
         sAutoplay = enabled ? 1 : 0;
         context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTOPLAY, enabled).apply();
+    }
+
+    /** Al bajar un video normal queda como cuadro flotante; apagado, bajar lo cierra. */
+    static boolean isMiniPlayerEnabled(Context context) {
+        if (sMiniPlayer == -1) {
+            sMiniPlayer = prefs(context).getBoolean(KEY_MINI_PLAYER, true) ? 1 : 0;
+        }
+        return sMiniPlayer == 1;
+    }
+
+    static void setMiniPlayerEnabled(Context context, boolean enabled) {
+        sMiniPlayer = enabled ? 1 : 0;
+        prefs(context).edit().putBoolean(KEY_MINI_PLAYER, enabled).apply();
     }
 
     // ---- Ahorro de datos (ver DataSaver) ----

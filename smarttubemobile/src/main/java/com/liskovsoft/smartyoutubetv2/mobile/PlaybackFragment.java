@@ -105,6 +105,7 @@ import java.util.List;
  * Implementa PlaybackView directamente (la plantilla es EmbedPlayerView) y usa el PlayerView estándar de ExoPlayer.<br/>
  * Ciclo de vida copiado de PlaybackFragment: el player se crea en onStart y se libera en onStop (salvo música o «En marcha»).
  * Se agrega una sola vez y se esconde (hide) al bajar con música sonando; se quita del todo al cerrar.
+ * Un video normal, al bajarlo, queda como cuadro flotante sobre la pantalla principal (estado mMini, ver MiniVideoController).
  * Los métodos de interfaz sin equivalente móvil (sugerencias, chat, overlay de TV...) son no-op.
  */
 public class PlaybackFragment extends Fragment implements PlaybackView {
@@ -421,6 +422,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mCastButton = mPlayerView.findViewById(R.id.playback_cast);
         mPlayerView.findViewById(R.id.playback_settings).setOnClickListener(v -> new PlayerSettingsSheet(this, this::refreshCcButton).show());
         mShorts = new ShortsController(this, (ViewGroup) mRoot, mPlayerView, mVideoBox, mList, mFullscreenButton);
+        mMiniVideo = new MiniVideoController(this, mRoot, mPlayerView, mVideoBox);
         setupDoubleTapSeek(activity);
         applyLayoutForOrientation(isLandscape());
 
@@ -501,11 +503,17 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         if (mBound && !isHidden()) {
             layerResumed();
         }
+        if (mMiniVideo != null) {
+            mMiniVideo.setResumed(true);
+        }
     }
 
     @Override
     public void onPause() {
         super.onPause();
+        if (mMiniVideo != null) {
+            mMiniVideo.setResumed(false);
+        }
         layerPaused();
     }
 
@@ -513,6 +521,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     public void onDestroy() {
         super.onDestroy();
         mDestroyed = true;
+        if (mMiniVideo != null) {
+            mMiniVideo.cancel();
+            mMiniVideo.stop();
+        }
         if (mCastContext != null) {
             mCastContext.getSessionManager().removeSessionManagerListener(mCastListener, CastSession.class);
         }
@@ -680,7 +692,8 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         }
         mClosing = true;
         endMusicSession(); // salir del reproductor termina la sesión de Música
-        boolean wasVisible = !mHidden;
+        // Cerrar desde el cuadro no debe traer otra pantalla ni mandar la app a segundo plano: ya se está en la principal
+        boolean wasVisible = !mHidden && !mMini;
         releasePlayer();
         Context context = getContext();
         if (context != null) {
@@ -702,6 +715,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
      */
     @SuppressWarnings("deprecation")
     private void applyBarsForOrientation() {
+        if (mMini) {
+            return; // en el cuadro mandan las barras de la pantalla principal (onNewIntent pausa y resume esta capa)
+        }
         boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
 
         // El video usa también la zona del recorte de cámara solo en horizontal
@@ -749,6 +765,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             updateMoreButton();
             updateAutoplayButton();
             mShorts.applyLayout(); // modo Shorts: siempre a pantalla completa
+            mShorts.coverUntilFirstFrame(mVideo); // girando antes del primer cuadro: applyLayout quitó el tapado
             return;
         }
         if (mTitleBox != null) {
@@ -938,7 +955,8 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
      */
     /**
      * Deja libre la pantalla para la lista del canal, que vive en MainActivity debajo de esta capa. Música baja al mini
-     * reproductor y sigue sonando; un video se cierra (no hay mini reproductor de video). Si estaba en horizontal, vuelve a vertical.
+     * reproductor y sigue sonando; un video se cierra (el cuadro flotante es solo del gesto de bajar). Si estaba en
+     * horizontal, vuelve a vertical.
      */
     private void leaveForChannel() {
         if (isLandscape()) {
@@ -1047,7 +1065,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
     /** El video deja libre la columna lateral mientras haya un panel (comentarios o más videos) abierto en horizontal. */
     private void applySideMargin() {
-        boolean side = isLandscape() && !(mShorts != null && mShorts.isActive()) && (mCommentsOpen || mMoreOpen);
+        boolean side = !mMini && isLandscape() && !(mShorts != null && mShorts.isActive()) && (mCommentsOpen || mMoreOpen);
         int margin = side ? sideWidthPx() : 0;
         ViewGroup.MarginLayoutParams videoLp = (ViewGroup.MarginLayoutParams) mVideoBox.getLayoutParams();
         if (videoLp.rightMargin != margin) {
@@ -1102,7 +1120,8 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     }
 
     private void updateCommentsSheet() {
-        boolean show = mCommentsOpen && !(mShorts != null && mShorts.isActive());
+        // En el cuadro no se ven (acostado el panel saldría a un costado); al agrandar vuelven
+        boolean show = mCommentsOpen && !mMini && !(mShorts != null && mShorts.isActive());
         boolean side = show && isLandscape();
         // Horizontal: columna a la derecha (hija de la raíz) y el video se achica para no quedar debajo.
         // Vertical: de vuelta en su sitio, sobre la lista. Solo se reubica si cambió, nunca por cuadro
@@ -1819,6 +1838,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
      * nunca por cuadro.
      */
     private void updateAudioOnlyUi() {
+        if (mMini) {
+            return; // la pantalla Canción no va dentro del cuadro: se aplica al agrandar
+        }
         boolean available = isAudioOnlyAvailable();
         boolean audio = mAudioOnly && available;
         // Sesión de Música: la pantalla de música, salvo en modo Video acostado (video a pantalla completa)
@@ -2223,15 +2245,130 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         minimize();
     }
 
+    // ---- Cuadro flotante de video (ajuste «Mini reproductor») ----
+
+    private MiniVideoController mMiniVideo;
+    // true desde que se decide bajar al cuadro hasta que se empieza a agrandar: el resto de la app ve el reproductor cerrado
+    private boolean mMini;
+    // El arrastre en curso lleva al cuadro (y no a la salida de siempre)
+    private boolean mMiniDrag;
+
+    boolean isMini() {
+        return mMini;
+    }
+
+    /** Solo videos normales abiertos desde la pantalla principal; en cualquier otro caso bajar hace lo de siempre. */
+    private boolean canUseMini() {
+        return mMiniVideo != null && mPlayer != null && !mMusicSession && !mClosing
+                && !(mShorts != null && mShorts.isActive()) && !(mSong != null && mSong.isShown())
+                && !host().hasPlayerOrigin() && !getViewManager().isPlayerOnlyModeEnabled()
+                && MobileSettings.isMiniPlayerEnabled(requireContext());
+    }
+
+    /** Deja lista la transformación al cuadro, quitando antes cualquier resto de la subida. */
+    private boolean prepareMini() {
+        cancelAnims();
+        mMiniVideo.cancel();
+        mContent.setTranslationY(0f);
+        clearClip();
+        return mMiniVideo.prepare();
+    }
+
+    private void enterMini() {
+        mMini = true;
+        mLeaving = true; // sin gestos hasta que termine de achicarse
+        mHideSeekHint.run();
+        // Para el resto de la app el reproductor no está a la vista: atrás, barras, recorte y orientación son de la principal
+        markVisible(false);
+        updateMiniState();
+        mRoot.setClickable(false); // lo de fuera del cuadro llega a la pantalla principal
+        host().onPlayerMinimized();
+        mMiniVideo.start();
+        mMiniVideo.animateTo(1f, () -> {
+            mLeaving = false;
+            mMiniVideo.settle();
+            updateMiniState();
+        });
+    }
+
+    /** Toque en el cuadro, u otro video abierto con el cuadro puesto. Música y Shorts entran como siempre, sin agrandar. */
+    void expandFromMini() {
+        if (!mMini) {
+            return;
+        }
+        boolean other = mMusicSession || (mVideo != null && (mVideo.isShorts || mVideo.belongsToMusic()));
+        mMini = false;
+        mMiniVideo.stop();
+        mRoot.setClickable(true);
+        markVisible(true);
+        host().refreshInsets();
+        if (other) {
+            finishExpand();
+            if (mVideo == null || !mVideo.isShorts) {
+                slideIn();
+            }
+            return;
+        }
+        mLeaving = true;
+        if (isLandscape()) {
+            mMiniVideo.fitStartToScreen();
+        }
+        mMiniVideo.animateTo(0f, this::finishExpand);
+    }
+
+    /** El reproductor ocupa todo otra vez: layout, barras y lo que se dejó pendiente mientras era cuadro. */
+    private void finishExpand() {
+        mMiniVideo.reset();
+        mLeaving = false;
+        MiniPlayerView.setCovered(true);
+        applyBarsForOrientation();
+        applyLayoutForOrientation(isLandscape());
+        // Si mientras tanto llegó un Short o una canción, su pantalla se arma recién ahora
+        mShorts.onVideo(mVideo);
+        mShorts.coverUntilFirstFrame(mVideo); // después: entrar al modo Shorts deshace cualquier tapado
+        updateChatSheet();
+        updateAudioOnlyUi();
+        host().refreshInsets();
+    }
+
+    /** MainActivity: el menú lateral se abre por debajo del cuadro. */
+    void setDrawerOffset(float offset) {
+        if (mMini) {
+            mMiniVideo.setDrawerOffset(offset);
+        }
+    }
+
+    /** En el cuadro, la pantalla solo queda encendida mientras el video reproduce. */
+    private void updateMiniState() {
+        mMiniVideo.update(mPlayer);
+        if (getActivity() == null) {
+            return;
+        }
+        int state = mPlayer != null ? mPlayer.getPlaybackState() : Player.STATE_IDLE;
+        if (mPlayer != null && mPlayer.getPlayWhenReady() && (state == Player.STATE_READY || state == Player.STATE_BUFFERING)) {
+            window().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            window().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
     /**
-     * Atrás o arrastre hacia abajo. Música: el reproductor baja y se esconde (sigue sonando y queda el mini reproductor).
-     * Resto: baja y se cierra como siempre.
+     * Atrás, la flecha hacia abajo o el arrastre. Música: el reproductor baja y se esconde (sigue sonando y queda el
+     * mini reproductor). Video normal: se achica al cuadro flotante; con el ajuste apagado, o donde no aplica, baja y
+     * se cierra.
      */
     private void minimize() {
         if (mLeaving) {
             return;
         }
         MiniPlayerView.setCovered(false); // la barrita vuelve a verse: su título reanuda desde 0
+        if (canUseMini() && (mMiniVideo.isPrepared() || prepareMini())) {
+            enterMini();
+            return;
+        }
+        if (mMiniVideo != null && mMiniVideo.isPrepared()) {
+            mMiniVideo.reset(); // dejó de aplicar en mitad del arrastre
+        }
         if (mMusicSession && mPlayer != null && prepareMorph()) {
             // Una sola animación hasta la barrita: baja transformándose en ella (o, en modo Video, se funde)
             mLeaving = true;
@@ -2533,8 +2670,11 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
                 if (dy > mSlop && dy > Math.abs(dx)) {
                     mDragging = true;
                     cancelAnims();
-                    mFadeDrag = prepareMorph();
-                    applyClip();
+                    mMiniDrag = canUseMini() && prepareMini();
+                    mFadeDrag = !mMiniDrag && prepareMorph();
+                    if (!mMiniDrag) {
+                        applyClip();
+                    }
                     MotionEvent cancel = MotionEvent.obtain(ev);
                     cancel.setAction(MotionEvent.ACTION_CANCEL);
                     host().dispatchToViews(cancel);
@@ -2567,6 +2707,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
     /** La vista sigue al dedo solo en vertical y hacia abajo. */
     private void dragTo(float dy) {
+        if (mMiniDrag) {
+            mMiniVideo.apply(Math.max(0f, Math.min(1f, dy / mMiniVideo.dragRange())));
+            return;
+        }
         if (mFadeDrag) {
             setFadeY(Math.max(0f, Math.min(mEndY, dy)));
             return;
@@ -2578,10 +2722,13 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private void endDrag(boolean up) {
         float density = getResources().getDisplayMetrics().density;
         mVelocity.computeCurrentVelocity(1000);
-        boolean far = mContent.getTranslationY() > (mFadeDrag ? mEndY : mContent.getHeight()) / 3f;
+        boolean far = mMiniDrag ? mMiniVideo.getProgress() > 1f / 3f
+                : mContent.getTranslationY() > (mFadeDrag ? mEndY : mContent.getHeight()) / 3f;
         boolean fast = mVelocity.getYVelocity() > 700 * density;
         if (up && (far || fast)) {
             minimize();
+        } else if (mMiniDrag) {
+            mMiniVideo.animateTo(0f, mMiniVideo::reset);
         } else if (mFadeDrag) {
             animateY(0f, 180, new DecelerateInterpolator(), this::clearClip);
         } else {
@@ -2599,6 +2746,16 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
         // Girar no recrea la Activity (configChanges): hay que mostrar u ocultar las barras a mano
         boolean landscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE;
+        if (mMini) {
+            // Sigue en el cuadro: la caja se queda en 16:9 y el cuadro se recoloca solo con el layout nuevo
+            applyLayoutForOrientation(false);
+            updateChatSheet();
+            return;
+        }
+        if (mMiniVideo.isPrepared() && mMiniVideo.isAnimating()) {
+            mMiniVideo.cancel();
+            finishExpand(); // giró mientras se agrandaba
+        }
         applyLayoutForOrientation(landscape);
         updateChatSheet();
         updateAudioOnlyUi(); // reacomoda la pantalla Canción o pasa al video acostado
@@ -2659,6 +2816,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
 
             @Override
             public void onPlayerStateChanged(boolean playWhenReady, int playbackState) {
+                if (mMini) {
+                    updateMiniState();
+                }
                 if (mCastPausePending && playWhenReady && playbackState == Player.STATE_READY) {
                     mCastPausePending = false;
                     mPlayer.setPlayWhenReady(false);
@@ -2687,6 +2847,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         applyResizeSetting();
         mPlaybackPresenter.setView(this); // por si otra vista (embed) la reemplazó
         mPlaybackPresenter.onEngineInitialized(); // aquí arranca la carga del video
+        if (mMini) {
+            updateMiniState(); // volvió de segundo plano en el cuadro: los controles pasan al player nuevo
+        }
     }
 
     /**
@@ -2736,6 +2899,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         // Evita llamadas al controlador cuando el player ya no existe
         mExoPlayerController.release();
         mPlayer = null;
+        if (mMiniVideo != null) {
+            mMiniVideo.update(null);
+        }
     }
 
     // ---- Interfaz PlaybackView / PlayerManager ----
@@ -3010,7 +3176,16 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             mNextVideo = null; // el siguiente llega después con setNextTitle
         }
         mAdapter.setVideo(item);
-        mShorts.onVideo(item);
+        if (!mMini) {
+            mShorts.onVideo(item); // en el cuadro se aplaza hasta agrandar (finishExpand)
+        } else if (!sameVideo) {
+            // Un Short que entra desde el cuadro se tapa al agrandar si aún no pintó nada
+            if (item != null && item.isShorts) {
+                mShorts.expectFirstFrame();
+            } else {
+                mShorts.forgetFirstFrame();
+            }
+        }
         if (mMusicSession && mMusicAudioOnly && !mAudioOnly) {
             setAudioOnly(true);
         }

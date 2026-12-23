@@ -259,10 +259,10 @@ public class MainActivity extends MobileActivity {
         return fragment instanceof PlaybackFragment ? (PlaybackFragment) fragment : null;
     }
 
-    /** true si la capa del reproductor está a la vista. */
+    /** true si la capa del reproductor está a la vista (como cuadro flotante no cuenta). */
     public boolean isPlayerShown() {
         PlaybackFragment player = findPlayer();
-        return player != null && player.isAdded() && !player.isHidden();
+        return player != null && player.isAdded() && !player.isHidden() && !player.isMini();
     }
 
     /** Muestra la capa del reproductor: la crea si falta (primera vez o tras cerrarla) o la vuelve a mostrar (mini reproductor). */
@@ -273,6 +273,10 @@ public class MainActivity extends MobileActivity {
         // Si llega un video (enlace externo, notificación) con el aviso abierto, no se queda encima; no cuenta como respuesta
         dismissUpdatePrompt();
         PlaybackFragment player = findPlayer();
+        if (player != null && player.isMini()) {
+            player.expandFromMini();
+            return;
+        }
         findViewById(R.id.player_frame).setVisibility(View.VISIBLE);
         FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
         if (player == null) {
@@ -299,6 +303,20 @@ public class MainActivity extends MobileActivity {
         refreshInsets();
         notifyBrowsePlayerClosed();
         returnToOrigin();
+    }
+
+    /** El reproductor bajó al cuadro flotante: sigue a la vista, pero la principal vuelve a mandar. */
+    void onPlayerMinimized() {
+        notifyBrowsePlayerClosed();
+        refreshInsets();
+    }
+
+    /** BrowseFragment: cuánto asoma el menú lateral (0 a 1). El cuadro está encima y tiene que apartarse. */
+    void onDrawerSlide(float offset) {
+        PlaybackFragment player = findPlayer();
+        if (player != null) {
+            player.setDrawerOffset(offset);
+        }
     }
 
     /** Avisa a la pantalla principal de que el reproductor ya no está (la pestaña Shorts vuelve a Inicio). */

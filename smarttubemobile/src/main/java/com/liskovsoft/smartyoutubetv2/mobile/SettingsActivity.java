@@ -173,6 +173,7 @@ public class SettingsActivity extends MobileActivity {
                 mPlayerData.setBackgroundMode(on ? PlayerConstants.BACKGROUND_MODE_SOUND : PlayerConstants.BACKGROUND_MODE_DEFAULT));
 
         addSwitch(R.string.set_autoplay, () -> MobileSettings.isAutoplayEnabled(this), on -> MobileSettings.setAutoplayEnabled(this, on));
+        addSwitch(R.string.set_mini_player, () -> MobileSettings.isMiniPlayerEnabled(this), on -> MobileSettings.setMiniPlayerEnabled(this, on));
 
         addRow(R.string.set_double_tap, () -> getString(R.string.set_seconds, seekSeconds()), this::showSeekChoice);
 
