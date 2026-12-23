@@ -498,6 +498,15 @@ public class MediaServiceManager implements OnAccountChange {
                 // NOTE: Crashes RecycleView IndexOutOfBoundsException when doing add immediately after clear
                 Utils.postDelayed(() -> ChannelUploadsPresenter.instance(context).update(firstGroup), 100);
             } else if (type == MediaGroup.TYPE_CHANNEL) {
+                ChannelPresenter.ChannelHandler handler = ChannelPresenter.getHandler();
+                if (handler != null) {
+                    // Móvil: basta la primera emisión; las siguientes son más secciones del mismo canal
+                    if (atomicIndex.incrementAndGet() == 0) {
+                        handler.showChannel(context, item, groups);
+                    }
+                    return;
+                }
+
                 if (atomicIndex.incrementAndGet() == 0) {
                     ChannelPresenter.instance(context).clear();
                     ChannelPresenter.instance(context).setChannel(item);

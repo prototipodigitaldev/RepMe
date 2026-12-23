@@ -51,6 +51,12 @@ public class MobileAppDialogActivity extends MotherActivity implements AppDialog
     private CommentsReceiver mCommentsReceiver;
 
     @Override
+    public android.content.res.Resources getResources() {
+        // No hereda de MobileActivity, pero arma sus filas con dp(): misma protección contra el cambio de densidad
+        return MobileActivity.keepAppDensity(super.getResources());
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 

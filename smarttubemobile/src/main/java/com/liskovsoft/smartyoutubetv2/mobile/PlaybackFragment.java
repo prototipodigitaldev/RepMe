@@ -151,10 +151,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private ImageView mMoreThumb;
     private String mMoreThumbUrl; // miniatura ya pedida a Glide: no se vuelve a pedir si no cambia
     private Video mNextVideo;
-    // Solo audio (videos de Música): el renderer de video se apaga y una carátula tapa la superficie, bajo los controles
-    private ImageView mCover;
+    // Solo audio (videos de Música): el renderer de video se apaga y la pantalla Canción muestra la carátula
     private boolean mAudioOnly;
-    // Selector «Música / Video»: encima de la carátula y de los controles para recibir los toques
+    // Selector «Música / Video»: encima de los controles para recibir los toques
     private View mModeSwitch;
     private TextView mModeMusic;
     private TextView mModeVideo;
@@ -265,17 +264,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             }
             return insets;
         });
-        // La carátula se inserta justo antes del controlador: queda sobre el video y bajo los controles
-        mCover = new ImageView(activity);
-        mCover.setBackgroundColor(0xFF000000);
-        mCover.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        mCover.setVisibility(View.GONE);
         View controller = mPlayerView.findViewById(com.google.android.exoplayer2.ui.R.id.exo_controller);
         if (controller instanceof com.google.android.exoplayer2.ui.PlayerControlView) {
             LiveBar.attach((com.google.android.exoplayer2.ui.PlayerControlView) controller, mLiveSource);
         }
-        mPlayerView.addView(mCover, Math.max(0, mPlayerView.indexOfChild(controller)),
-                new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         mModeSwitch = inflater.inflate(R.layout.view_mode_switch, mPlayerView, false);
         mModeMusic = mModeSwitch.findViewById(R.id.mode_music);
         mModeVideo = mModeSwitch.findViewById(R.id.mode_video);
@@ -641,6 +633,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             resetContent();
             markVisible(true);
             applyLayoutForOrientation(isLandscape());
+            if (!isLandscape()) {
+                // Escondido en horizontal y girado: onConfigurationChanged no lo vio, el padding de los controles se quita aquí
+                mPlayerView.findViewById(R.id.playback_controls_root).setPadding(0, 0, 0, 0);
+            }
             updateChatSheet();
             updateAudioOnlyUi();
             slideIn(true);
@@ -1819,36 +1815,28 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     }
 
     /**
-     * Muestra la carátula y el estado del selector según mAudioOnly. Se llama solo en eventos, nunca por cuadro.
-     * En vertical entra la pantalla Canción (SongController); en horizontal, la carátula sobre el video con los controles.
+     * Muestra la pantalla Canción (SongController) y el estado del selector según mAudioOnly. Se llama solo en eventos,
+     * nunca por cuadro.
      */
     private void updateAudioOnlyUi() {
         boolean available = isAudioOnlyAvailable();
         boolean audio = mAudioOnly && available;
-        // Sesión de Música en vertical: siempre la pantalla de música (carátula o video en el mismo hueco)
-        boolean songScreen = available && !isLandscape();
-        boolean landscapeCover = audio && !songScreen;
+        // Sesión de Música: la pantalla de música, salvo en modo Video acostado (video a pantalla completa)
+        boolean songScreen = available && (!isLandscape() || audio);
         mModeAvailable = available;
         SongController.paintModeSwitch(mModeMusic, mModeVideo, audio);
         updateModeSwitchVisibility();
 
         if (songScreen) {
+            // Paneles de horizontal: quedarían abiertos detrás de la pantalla y se llevarían el «atrás»
+            closeMore();
+            closeComments();
             if (mSong == null) {
                 mSong = new SongController(requireActivity(), (ViewGroup) mRoot, mSongHost);
             }
             mSong.show(mPlayer, audio);
         } else if (mSong != null) {
             mSong.hide();
-        }
-
-        if (landscapeCover) {
-            if (mCover.getVisibility() != View.VISIBLE) {
-                loadCover();
-                mCover.setVisibility(View.VISIBLE);
-            }
-        } else if (mCover.getVisibility() == View.VISIBLE) {
-            mCover.setVisibility(View.GONE);
-            Glide.with(mCover).clear(mCover);
         }
     }
 
@@ -1873,15 +1861,6 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     /** maxres si existe; si no (404), la mejor miniatura que traiga el Video. */
     private String coverUrl() {
         return mVideo == null ? null : mVideo.videoId != null ? "https://i.ytimg.com/vi/" + mVideo.videoId + "/maxresdefault.jpg" : coverFallbackUrl();
-    }
-
-    private void loadCover() {
-        Glide.with(mCover)
-                .load(coverUrl())
-                .error(Glide.with(mCover).load(coverFallbackUrl()))
-                .diskCacheStrategy(DiskCacheStrategy.ALL)
-                .fitCenter()
-                .into(mCover);
     }
 
     private static boolean sameVideo(Video a, Video b) {
@@ -2234,8 +2213,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             return;
         }
 
-        // Atrás en horizontal vuelve a vertical en vez de cerrar el reproductor
-        if (isLandscape()) {
+        // Atrás en horizontal vuelve a vertical en vez de cerrar el reproductor. En Música no: con el teléfono acostado
+        // el sensor gira de nuevo enseguida y no habría forma de salir a las listas, así que se minimiza directo
+        if (isLandscape() && !(mMusicSession && mPlayer != null)) {
             exitFullscreen();
             return;
         }
@@ -2621,7 +2601,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         boolean landscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE;
         applyLayoutForOrientation(landscape);
         updateChatSheet();
-        updateAudioOnlyUi(); // cambia entre la pantalla Canción (vertical) y la carátula (horizontal)
+        updateAudioOnlyUi(); // reacomoda la pantalla Canción o pasa al video acostado
 
         if (landscape) {
             applyBarsForOrientation();

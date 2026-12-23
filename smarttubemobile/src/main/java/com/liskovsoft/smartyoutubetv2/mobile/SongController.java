@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.mobile;
 
 import android.app.Activity;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
@@ -14,11 +15,15 @@ import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.palette.graphics.Palette;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -43,7 +48,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Pantalla del modo Canción (solo audio con carátula) en vertical, estilo app de música.
+ * Pantalla del modo Canción (solo audio con carátula), estilo app de música; en horizontal se acomoda a lo ancho.
  * Se infla la primera vez que se necesita y vive encima de la pantalla normal del reproductor, que sigue detrás
  * con el renderer de video apagado. Nada se actualiza por cuadro: la barra de tiempo es un PlayerControlView
  * (se actualiza solo mientras tiene player) y el color de fondo se calcula una vez por carátula en segundo plano.
@@ -145,6 +150,10 @@ final class SongController {
     private PlayerControlView mControls;
     private TextView mTabNext;
     private View mSheet;
+    // Acomodo actual de la pantalla (el XML es el vertical)
+    private boolean mLandscape;
+    // Separación sobre «Siguientes» tal como se infló (vertical): se guarda en px porque la densidad puede cambiar después
+    private int mTabGap;
     private TextView mSheetTitle;
     private TextView mSheetEmpty;
     private RecyclerView mSheetList;
@@ -178,6 +187,10 @@ final class SongController {
     /** audio = modo Canción (carátula); si no, modo Video (el video ocupa el lugar de la carátula). */
     void show(Player player, boolean audio) {
         ensureInflated();
+        // Girar no recrea la Activity: se reacomoda la misma vista, sin reinflar
+        if (mLandscape != isLandscape()) {
+            applyOrientation();
+        }
         mPlayer = player;
 
         if (!isShown()) {
@@ -543,7 +556,8 @@ final class SongController {
      */
     boolean morphPrepare(MiniPlayerView mini, int contentLeft, int contentTop0, int barTop) {
         morphClear(); // transformaciones en identidad antes de medir
-        if (!isShown() || mVideoSlot.getVisibility() == View.VISIBLE || mCover.getWidth() <= 0
+        // A lo ancho no hay morph (sus fotogramas son del diseño vertical): queda la salida con fundido
+        if (!isShown() || mLandscape || mVideoSlot.getVisibility() == View.VISIBLE || mCover.getWidth() <= 0
                 || mTitle.getHeight() <= 0 || mParent.getWidth() <= 0) {
             return false;
         }
@@ -976,10 +990,19 @@ final class SongController {
         mTabNext.setOnClickListener(v -> openSheet());
         mRoot.findViewById(R.id.song_sheet_close).setOnClickListener(v -> closeSheet());
 
-        // Alto de la hoja: fracción de la pantalla (recurso music_queue_height_fraction)
-        android.util.TypedValue fraction = new android.util.TypedValue();
-        mActivity.getResources().getValue(R.dimen.music_queue_height_fraction, fraction, true);
-        mSheet.getLayoutParams().height = (int) (mActivity.getResources().getDisplayMetrics().heightPixels * fraction.getFloat());
+        setSheetHeight();
+        mTabGap = ((ViewGroup.MarginLayoutParams) mRoot.findViewById(R.id.song_tab_bar).getLayoutParams()).topMargin;
+
+        // Acostado las barras van ocultas y la pantalla usa todo: solo hay que apartarse del recorte de cámara
+        ViewCompat.setOnApplyWindowInsetsListener(mRoot, (v, insets) -> {
+            if (isLandscape()) {
+                Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            } else {
+                v.setPadding(0, 0, 0, 0); // en vertical el relleno de barras ya lo pone MainActivity
+            }
+            return insets;
+        });
 
         // Cerrar deslizando: desde la cabecera, o desde la lista si está arriba del todo
         SheetDrag drag = new SheetDrag();
@@ -991,6 +1014,47 @@ final class SongController {
         mTouchHelper.attachToRecyclerView(mSheetList);
         // Después del helper: el reordenar con ≡ y el deslizar horizontal tienen prioridad
         mSheetList.addOnItemTouchListener(drag);
+    }
+
+    private boolean isLandscape() {
+        return mActivity.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    /** Alto de la hoja: fracción de la pantalla (recurso music_queue_height_fraction); cambia al girar. */
+    private void setSheetHeight() {
+        android.util.TypedValue fraction = new android.util.TypedValue();
+        mActivity.getResources().getValue(R.dimen.music_queue_height_fraction, fraction, true);
+        ViewGroup.LayoutParams lp = mSheet.getLayoutParams();
+        lp.height = (int) (mActivity.getResources().getDisplayMetrics().heightPixels * fraction.getFloat());
+        mSheet.setLayoutParams(lp);
+    }
+
+    /** Vertical: carátula arriba y el resto debajo. Horizontal: carátula a la izquierda y el resto a la derecha. */
+    private void applyOrientation() {
+        morphClear();
+        mLandscape = isLandscape();
+
+        LinearLayout body = mRoot.findViewById(R.id.song_body);
+        body.setOrientation(mLandscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        View box = mRoot.findViewById(R.id.song_cover_box);
+        box.setLayoutParams(new LinearLayout.LayoutParams(mLandscape ? 0 : ViewGroup.LayoutParams.MATCH_PARENT,
+                mLandscape ? ViewGroup.LayoutParams.MATCH_PARENT : 0, 1f));
+        LinearLayout column = mRoot.findViewById(R.id.song_column);
+        column.setLayoutParams(new LinearLayout.LayoutParams(mLandscape ? 0 : ViewGroup.LayoutParams.MATCH_PARENT,
+                mLandscape ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT, mLandscape ? 1f : 0f));
+        column.setGravity(mLandscape ? android.view.Gravity.CENTER_VERTICAL : android.view.Gravity.TOP);
+
+        // Acostado falta altura: la separación sobre «Siguientes» se reduce para que quepa todo
+        View tabBar = mRoot.findViewById(R.id.song_tab_bar);
+        ViewGroup.MarginLayoutParams tp = (ViewGroup.MarginLayoutParams) tabBar.getLayoutParams();
+        tp.topMargin = mLandscape ? mTabGap / 6 : mTabGap;
+        tabBar.setLayoutParams(tp);
+
+        setSheetHeight();
+        if (!mLandscape) {
+            mRoot.setPadding(0, 0, 0, 0); // el relleno de horizontal no siempre se recibe de vuelta por insets
+        }
+        ViewCompat.requestApplyInsets(mRoot);
     }
 
     /** Arrastre vertical de la hoja para cerrarla; solo trabaja mientras dura el gesto. */

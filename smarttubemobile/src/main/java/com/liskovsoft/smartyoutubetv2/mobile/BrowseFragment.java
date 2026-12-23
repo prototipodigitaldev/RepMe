@@ -9,6 +9,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.widget.Toast;
 import android.content.Context;
+import android.content.res.Configuration;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import android.text.TextUtils;
 import android.util.Log;
@@ -28,6 +29,7 @@ import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -171,6 +173,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
     private final List<BrowseSection> mDrawerSections = new ArrayList<>();
     private boolean mNavRebuildPosted;
     private RecyclerView mVideoList;
+    private CardGridLayoutManager mVideoLayoutManager;
     // Tirar hacia abajo para recargar la sección. mRefreshing: se espera contenido nuevo; se apaga al llegar, al fallar o a los 15 s
     private androidx.swiperefreshlayout.widget.SwipeRefreshLayout mSwipe;
     private boolean mRefreshing;
@@ -385,7 +388,16 @@ public class BrowseFragment extends Fragment implements BrowseView {
         mVideoAdapter = new VideoAdapter();
         mMusicAdapter = new MusicRowAdapter();
         mCardPool.setMaxRecycledViews(0, 12);
-        final LinearLayoutManager videoLayoutManager = new LinearLayoutManager(requireContext());
+        final CardGridLayoutManager videoLayoutManager = new CardGridLayoutManager(requireContext(),
+                VideoCardBinder.columns(getResources().getConfiguration()));
+        // Las filas de Música (misma lista, otro adaptador) van siempre a todo el ancho
+        videoLayoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+            @Override
+            public int getSpanSize(int position) {
+                return mVideoList != null && mVideoList.getAdapter() == mVideoAdapter ? 1 : videoLayoutManager.getSpanCount();
+            }
+        });
+        mVideoLayoutManager = videoLayoutManager;
         mVideoList.setLayoutManager(videoLayoutManager);
         mVideoList.setAdapter(mVideoAdapter);
 
@@ -413,6 +425,17 @@ public class BrowseFragment extends Fragment implements BrowseView {
         });
 
         return root;
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+
+        // La Activity no se recrea al girar: las columnas se ajustan aquí
+        if (mVideoLayoutManager != null) {
+            // Las filas de Música no cambian con las columnas: se deja su posición como está
+            mVideoLayoutManager.applyColumns(VideoCardBinder.columns(newConfig), mVideoList.getAdapter() == mVideoAdapter);
+        }
     }
 
     @Override
@@ -447,6 +470,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
         mSwipe = null;
         mTopSettings = null;
         mVideoList = null;
+        mVideoLayoutManager = null;
         mProgress = null;
         mErrorView = null;
         mYouView = null;

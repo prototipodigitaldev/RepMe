@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import androidx.annotation.Nullable;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.sharedutils.helpers.Helpers;
@@ -37,6 +38,28 @@ public class ChannelPresenter extends BasePresenter<ChannelView> implements Vide
     private Disposable mScrollAction;
     private int mSortIdx;
     private Video mChannel;
+
+    /**
+     * Enganche opcional para apps sin ChannelView (el móvil): si está puesto, el canal se muestra por aquí.
+     * TV no lo pone y sigue igual.
+     */
+    public interface ChannelHandler {
+        /** video: lo que se tocó; null si se llegó por un enlace */
+        void openChannel(Context context, String channelId, @Nullable Video video);
+
+        /** Canal cuyas filas ya se cargaron (card de canal): así no se piden otra vez */
+        void showChannel(Context context, @Nullable Video video, List<MediaGroup> groups);
+    }
+
+    private static ChannelHandler sHandler;
+
+    public static void setHandler(ChannelHandler handler) {
+        sHandler = handler;
+    }
+
+    public static ChannelHandler getHandler() {
+        return sHandler;
+    }
 
     private interface OnChannelId {
         void onChannelId(String channelId);
@@ -143,11 +166,20 @@ public class ChannelPresenter extends BasePresenter<ChannelView> implements Vide
 
     public void openChannel(Video item) {
         mChannel = item;
-        extractChannelId(item, this::openChannel);
+        extractChannelId(item, channelId -> open(channelId, item));
     }
 
     public void openChannel(String channelId) {
+        open(channelId, null); // enlaces: sin video, para no arrastrar el mChannel de antes
+    }
+
+    private void open(String channelId, @Nullable Video video) {
         if (channelId == null) {
+            return;
+        }
+
+        if (sHandler != null) {
+            sHandler.openChannel(getContext(), channelId, video);
             return;
         }
 

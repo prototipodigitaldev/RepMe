@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.mobile;
 
+import android.content.res.Resources;
 import android.os.Build;
+import android.util.DisplayMetrics;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -34,6 +36,29 @@ public abstract class MobileActivity extends MotherActivity {
         mLocaleTag = currentLocaleTag(base);
         // Antes del envoltorio de idioma de MotherActivity
         super.attachBaseContext(MobileSettings.wrap(base));
+    }
+
+    @Override
+    public Resources getResources() {
+        return keepAppDensity(super.getResources());
+    }
+
+    /**
+     * Reimpone la densidad de MotherActivity apenas alguien la cambia. Al cargarse el WebView (primer video) Android
+     * rehace los recursos con la densidad del sistema, y como el reproductor es un fragmento de la principal no hay
+     * onResume que la corrija: todo lo inflado después salía grande. Aquí pasa todo lo que se infla. Se mira también
+     * scaledDensity porque la escala de letra del sistema puede volver aunque density coincida.<br/>
+     * Se llama muy seguido: solo compara dos float, sin asignar memoria.
+     */
+    static Resources keepAppDensity(Resources resources) {
+        DisplayMetrics app = getCachedDisplayMetrics(); // null hasta el primer initDpi: no se impone nada
+        if (app != null) {
+            DisplayMetrics current = resources.getDisplayMetrics();
+            if (current.density != app.density || current.scaledDensity != app.scaledDensity) {
+                current.setTo(app);
+            }
+        }
+        return resources;
     }
 
     @Override

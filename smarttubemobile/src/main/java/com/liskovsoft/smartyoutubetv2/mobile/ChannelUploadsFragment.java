@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.mobile;
 
 import android.app.Activity;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.TextUtils;
@@ -15,7 +16,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.ConcatAdapter;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
@@ -49,6 +49,7 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
     private Video mLastScrollEndVideo;
     private boolean mFirstResume = true;
     private boolean mFromMusic;
+    private CardGridLayoutManager mLayoutManager;
     private String mListPlaylistId;
     // Cabecera de la lista (solo desde Música): primera fila de la lista, antes de las canciones
     private View mHeader;
@@ -114,7 +115,9 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
         });
 
         RecyclerView list = root.findViewById(R.id.uploads_list);
-        final LinearLayoutManager layoutManager = new LinearLayoutManager(requireContext());
+        final CardGridLayoutManager layoutManager = new CardGridLayoutManager(requireContext(),
+                mFromMusic ? 1 : VideoCardBinder.columns(getResources().getConfiguration()));
+        mLayoutManager = layoutManager;
         list.setLayoutManager(layoutManager);
         if (mFromMusic) {
             setupHeader(inflater, list, root);
@@ -167,9 +170,20 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
     }
 
     @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+
+        // La Activity no se recrea al girar. En Música son filas de canción: siempre una columna
+        if (mLayoutManager != null && !mFromMusic) {
+            mLayoutManager.applyColumns(VideoCardBinder.columns(newConfig), true);
+        }
+    }
+
+    @Override
     public void onDestroyView() {
         super.onDestroyView();
 
+        mLayoutManager = null;
         // Se anula todo lo de la vista: los avisos tardíos del presenter se descartan en runOnUi
         mAdapter = null;
         mHeader = null;
@@ -460,6 +474,13 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
             }
             bindHeader();
         });
+    }
+
+    /** Para una lista distinta en la misma pantalla. No va en clear(): al refrescar la misma lista se conserva la posición. */
+    void scrollToTop() {
+        if (mLayoutManager != null) {
+            mLayoutManager.scrollToPosition(0);
+        }
     }
 
     @Override
