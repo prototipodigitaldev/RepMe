@@ -3160,6 +3160,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             mMusicAudioOnly = mMusicSession;
             publishMiniPlayer();
         }
+        // Antes de que cargue: SponsorBlockController lo lee en onVideoLoaded. Se reasigna en cada apertura
+        if (item != null) {
+            item.isMusicSession = mMusicSession;
+        }
         sPendingSongList = null;
         sPendingSongListId = null;
         sPendingSongGroup = null;

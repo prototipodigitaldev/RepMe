@@ -230,6 +230,14 @@
     <string name="set_audio_aac">AAC</string>
     <string name="set_audio_ac3">Dolby Digital (AC3)</string>
     <string name="set_group_playback">Reproducción</string>
+    <string name="set_group_skip">Saltar partes del video</string>
+    <string name="set_skip_not_in_music">No saltar nada en la música</string>
+    <string name="set_skip_ads">Publicidad</string>
+    <string name="set_skip_ads_hint">Patrocinios, autopromoción y «suscríbete»</string>
+    <string name="set_skip_intros">Intros y finales</string>
+    <string name="set_skip_intros_hint">También los resúmenes</string>
+    <string name="set_skip_filler">Relleno</string>
+    <string name="set_skip_filler_hint">Charla fuera de tema y trozos sin música</string>
     <string name="set_background_play">Reproducción en segundo plano</string>
     <string name="set_video_fit">Ajuste del video</string>
     <string name="set_fit_fit">Ajustar</string>

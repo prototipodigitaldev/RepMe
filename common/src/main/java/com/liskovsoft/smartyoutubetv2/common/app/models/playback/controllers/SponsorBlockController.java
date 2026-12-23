@@ -105,6 +105,9 @@ public class SponsorBlockController extends BasePlayerController {
 
         if (enabled) {
             updateSponsorSegmentsAndWatch(item);
+        } else {
+            // La respuesta tardía del video anterior pudo pintar marcas después de onNewVideo
+            getPlayer().setSeekBarSegments(null);
         }
     }
 
@@ -163,7 +166,8 @@ public class SponsorBlockController extends BasePlayerController {
 
     private boolean checkVideo(Video video) {
         //return video != null && !video.isLive && !video.isUpcoming;
-        return video != null;
+        // En la música un salto corta la canción: ni se piden segmentos ni se pintan marcas
+        return video != null && !((video.isMusic || video.isMusicSession) && getSponsorBlockData().isMusicSkipDisabled());
     }
 
     private void updateSponsorSegmentsAndWatch(Video item) {

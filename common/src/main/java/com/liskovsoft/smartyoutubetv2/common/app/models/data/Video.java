@@ -75,6 +75,8 @@ public final class Video {
     public boolean isShorts;
     public boolean isChapter;
     public boolean isMovie;
+    public boolean isMusic; // lo dice YouTube en la info del reproductor
+    public boolean isMusicSession; // abierto desde la sección Música del móvil
     public boolean isSubscribed;
     public boolean isRemote;
     public int groupPosition = -1; // group position in multi-grid fragments
@@ -808,6 +810,7 @@ public final class Video {
             startSegmentNum = formatInfo.getStartSegmentNum();
         }
 
+        isMusic = formatInfo.isMusic();
         volume = formatInfo.getVolumeLevel();
         isUnplayable = formatInfo.isUnplayable();
     }

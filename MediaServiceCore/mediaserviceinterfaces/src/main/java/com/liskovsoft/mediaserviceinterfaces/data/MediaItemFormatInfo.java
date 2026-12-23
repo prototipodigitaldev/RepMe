@@ -45,6 +45,10 @@ public interface MediaItemFormatInfo extends FormatInfoProvision {
     String getStartTimestamp();
     String getUploadDate();
     /**
+     * El video es música (según YouTube)
+     */
+    boolean isMusic();
+    /**
      * Stream start time in UNIX format.<br/>
      */
     long getStartTimeMs();
