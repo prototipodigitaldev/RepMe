@@ -476,6 +476,13 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
         });
     }
 
+    /** Para una lista distinta en la misma pantalla. No va en clear(): al refrescar la misma lista se conserva la posición. */
+    void scrollToTop() {
+        if (mLayoutManager != null) {
+            mLayoutManager.scrollToPosition(0);
+        }
+    }
+
     @Override
     @SuppressWarnings("NotifyDataSetChanged")
     public void clear() {

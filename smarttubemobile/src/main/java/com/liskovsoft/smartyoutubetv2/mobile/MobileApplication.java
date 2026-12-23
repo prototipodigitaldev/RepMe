@@ -7,6 +7,7 @@ import androidx.annotation.NonNull;
 import androidx.work.Configuration;
 
 import com.liskovsoft.sharedutils.helpers.FileHelpers;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.ChannelPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.AppDialogView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.BrowseView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.ChannelUploadsView;
@@ -60,6 +61,8 @@ public class MobileApplication extends Application implements Configuration.Prov
         com.liskovsoft.youtubeapi.auth.V2.AuthService.sTolerateNetworkErrorsOnPolling = true;
 
         setupViewManager();
+        // Sin ChannelView (pantalla de TV): los canales se abren como lista de videos
+        ChannelPresenter.setHandler(ChannelOpener.HANDLER);
         deleteLegacyUpdateApk();
     }
 
