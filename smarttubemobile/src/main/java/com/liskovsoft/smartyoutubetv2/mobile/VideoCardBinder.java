@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.mobile;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.ImageView;
@@ -23,6 +24,13 @@ import com.liskovsoft.youtubeapi.service.YouTubeMediaItemService;
 /** Enlace de item_video_card compartido por BrowseFragment.VideoAdapter y PlaylistVideoAdapter. */
 final class VideoCardBinder {
     private VideoCardBinder() {
+    }
+
+    // A todo el ancho y acostado, la tarjeta es más alta que la lista y nunca se ve entera
+    private static final int LANDSCAPE_COLUMNS = 3;
+
+    static int columns(Configuration config) {
+        return config.orientation == Configuration.ORIENTATION_LANDSCAPE ? LANDSCAPE_COLUMNS : 1;
     }
 
     static class Holder extends RecyclerView.ViewHolder {

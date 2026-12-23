@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.mobile;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -61,6 +62,7 @@ public class SearchFragment extends Fragment implements SearchView {
     // Se consume al crear el fragmento; null = nadie lo pidió (modo normal)
     static Boolean sFromMusic;
     private boolean mFromMusic;
+    private CardGridLayoutManager mLayoutManager;
     private SearchPresenter mPresenter;
     private MediaServiceSearchTagProvider mTagsProvider;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
@@ -154,7 +156,9 @@ public class SearchFragment extends Fragment implements SearchView {
         }
 
         RecyclerView list = root.findViewById(R.id.search_results);
-        final LinearLayoutManager layoutManager = new LinearLayoutManager(requireContext());
+        final CardGridLayoutManager layoutManager = new CardGridLayoutManager(requireContext(),
+                mFromMusic ? 1 : VideoCardBinder.columns(getResources().getConfiguration()));
+        mLayoutManager = layoutManager;
         list.setLayoutManager(layoutManager);
         list.setAdapter(mFromMusic ? mMusicAdapter : mAdapter);
 
@@ -279,8 +283,19 @@ public class SearchFragment extends Fragment implements SearchView {
     }
 
     @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+
+        // La Activity no se recrea al girar. En Música son filas de canción: siempre una columna
+        if (mLayoutManager != null && !mFromMusic) {
+            mLayoutManager.applyColumns(VideoCardBinder.columns(newConfig), true);
+        }
+    }
+
+    @Override
     public void onDestroyView() {
         super.onDestroyView();
+        mLayoutManager = null;
 
         mHandler.removeCallbacks(mSuggestRunnable);
         mWantedQuery = null;
