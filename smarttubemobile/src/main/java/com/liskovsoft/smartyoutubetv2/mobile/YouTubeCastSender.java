@@ -221,7 +221,7 @@ class YouTubeCastSender {
 
     /** @return {SID, gsessionid} o null */
     private String[] bind(String token) throws Exception {
-        String body = form("device", "REMOTE_CONTROL", "id", deviceId(), "name", "MiTube", "mdx-version", "3",
+        String body = form("device", "REMOTE_CONTROL", "id", deviceId(), "name", "RepMe", "mdx-version", "3",
                 "pairing_type", "cast", "app", "android-phone-13.14.55", "loungeIdToken", token);
         Response r = post(BASE + "bc/bind?RID=0&VER=8&CVER=1", body, token);
         if (r.code != 200) {
