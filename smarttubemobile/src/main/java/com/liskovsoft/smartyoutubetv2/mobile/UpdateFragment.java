@@ -95,7 +95,8 @@ public class UpdateFragment extends Fragment {
         ((TextView) root.findViewById(R.id.update_title)).setText(getString(R.string.mobile_update_title, mOffer.versionName));
         ((TextView) root.findViewById(R.id.update_installed)).setText(getString(R.string.mobile_update_installed, BuildConfig.VERSION_NAME));
         TextView changelog = root.findViewById(R.id.update_changelog);
-        changelog.setText(MarkdownLite.toSpanned(mOffer.changelog));
+        changelog.setText(MarkdownLite.toSpanned(
+                UpdateChecker.notesFor(mOffer.changelog, getString(R.string.mobile_update_notes_heading))));
         changelog.setMovementMethod(android.text.method.LinkMovementMethod.getInstance()); // enlaces https tocables
         mButton.setOnClickListener(v -> onUpdateClicked());
 

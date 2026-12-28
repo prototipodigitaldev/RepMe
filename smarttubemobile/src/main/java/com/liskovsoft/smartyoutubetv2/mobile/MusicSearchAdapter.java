@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.mobile;
 
+import android.content.Context;
 import android.graphics.Outline;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -234,8 +235,11 @@ final class MusicSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         final Video channel = mArtist;
         h.name.setText(channel.getTitle());
         CharSequence subs = channel.getSecondTitle();
-        // La API entrega el texto armado en inglés («2.26M subscribers»)
-        h.subs.setText(subs != null ? subs.toString().replace(" subscribers", " suscriptores").replace(" subscriber", " suscriptor") : null);
+        // La API entrega el texto armado en inglés («2.26M subscribers»): solo se cambia la palabra al idioma de la app
+        Context context = h.itemView.getContext();
+        h.subs.setText(subs != null ? subs.toString()
+                .replace(" subscribers", " " + context.getString(R.string.mobile_subscribers_word))
+                .replace(" subscriber", " " + context.getString(R.string.mobile_subscriber_word)) : null);
         Glide.with(h.photo)
                 .load(channel.getCardImageUrl())
                 .override(mArtistPx, mArtistPx)

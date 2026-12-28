@@ -175,9 +175,9 @@ final class VideoCardBinder {
         }
         YouTubeMediaItemService.instance().setLikeObserve(video.mediaItem).subscribe(
                 v -> { },
-                error -> MessageHelpers.showMessage(context, "No se pudo dar me gusta (¿hay sesión iniciada?)"),
+                error -> MessageHelpers.showMessage(context, context.getString(R.string.mobile_like_failed)),
                 () -> {
-                    MessageHelpers.showMessage(context, "Me gusta");
+                    MessageHelpers.showMessage(context, context.getString(R.string.shorts_like));
                     if (holder.video == video) {
                         holder.like.setImageResource(R.drawable.ic_thumb_up);
                     }
@@ -188,7 +188,7 @@ final class VideoCardBinder {
         if (video.videoId == null || video.isLive || video.isUpcoming) {
             return;
         }
-        MessageHelpers.showMessage(context, "Cargando comentarios…");
+        MessageHelpers.showMessage(context, context.getString(R.string.comments_loading));
         MediaServiceManager.instance().loadMetadata(video, metadata -> {
             CommentsController controller = new CommentsController(context, metadata);
             controller.onButtonClicked(com.liskovsoft.smartyoutubetv2.common.R.id.action_chat, PlayerUI.BUTTON_ON);
@@ -200,10 +200,10 @@ final class VideoCardBinder {
         boolean live = false;
 
         if (video.isLive) {
-            text = "EN VIVO";
+            text = badge.getContext().getString(R.string.mobile_playlist_badge_live);
             live = true;
         } else if (video.isUpcoming) {
-            text = "PRÓXIMAMENTE";
+            text = badge.getContext().getString(R.string.mobile_playlist_badge_upcoming);
         } else if (video.getDurationMs() > 0) {
             text = ServiceHelper.millisToTimeText(video.getDurationMs());
         } else if (!TextUtils.isEmpty(video.badge)) {

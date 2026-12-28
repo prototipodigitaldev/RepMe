@@ -1,18 +1,23 @@
 ﻿<#
  Publica una release de RepMe en GitHub (prototipodigitaldev/RepMe) con el update.json que lee la app.
  Uso:
-   .\scripts\publicar-release.ps1 -Prueba -Notas "punto 1","punto 2"   (no sube nada, no usa VirusTotal)
-   .\scripts\publicar-release.ps1 -Notas "punto 1","punto 2"           (real: compila, analiza, publica)
- -Notas acepta varios textos (uno por punto) o un solo texto con saltos de linea: cada linea sale como "- punto"
- en el cuerpo de la release (Markdown) y la app la muestra como "• punto".
- Opciones: -SinCompilar reutiliza las APK ya compiladas; -NotasArchivo <ruta> lee el changelog de un archivo
- (se publica tal cual, ya en Markdown).
+   .\scripts\publicar-release.ps1 -Prueba -NotasIngles "point 1","point 2" -Notas "punto 1","punto 2"   (no sube nada, no usa VirusTotal)
+   .\scripts\publicar-release.ps1 -NotasIngles "point 1","point 2" -Notas "punto 1","punto 2"           (real: compila, analiza, publica)
+   .\scripts\publicar-release.ps1 -NotasInglesArchivo notas-en.md -NotasArchivo notas-es.md
+ -Notas y -NotasArchivo son las novedades en espanol; -NotasIngles y -NotasInglesArchivo, en ingles. La app muestra
+ solo la seccion de su idioma, asi que para publicar de verdad hacen falta los dos (o ninguno).
+ -Notas y -NotasIngles aceptan varios textos (uno por punto) o un solo texto con saltos de linea: cada linea sale como
+ "- punto" en el cuerpo de la release (Markdown) y la app la muestra como "• punto".
+ Opciones: -SinCompilar reutiliza las APK ya compiladas. Los archivos se publican tal cual, ya en Markdown; sus
+ subtitulos deben ser ### o menores (un # o ## cortaria la seccion del idioma).
 #>
 param(
     [switch]$Prueba,
     [switch]$SinCompilar,
     [string[]]$Notas,
-    [string]$NotasArchivo
+    [string]$NotasArchivo,
+    [string[]]$NotasIngles,
+    [string]$NotasInglesArchivo
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,28 +60,43 @@ $tag = "v$versionName"
 Info "Version: $versionName (versionCode $versionCode), tag $tag"
 
 # --- Notas --------------------------------------------------------------------
-$changelog = ''
-if ($NotasArchivo) {
-    if (-not (Test-Path $NotasArchivo)) { Falla "No existe el archivo de notas: $NotasArchivo" }
-    $changelog = (Get-Content -Raw -Encoding UTF8 $NotasArchivo).Trim()
-}
-if ($Notas) {
-    # Un punto por linea: se acepta un array o un texto con saltos de linea. Se quita la vineta que ya traiga
-    # ("- ", "* ", "• ") para no duplicarla, y se deja una sola "- " por punto (lista Markdown).
-    $puntos = foreach ($n in $Notas) {
-        foreach ($l in ($n -split "?
-")) {
-            $t = $l.Trim()
-            if ($t) { '- ' + ($t -replace '^([-*+•]|\d+[.)])\s+', '') }
-        }
+# Junta el archivo (tal cual) y los puntos sueltos de un idioma.
+function Armar-Notas([string[]]$textos, [string]$archivo) {
+    $res = ''
+    if ($archivo) {
+        if (-not (Test-Path $archivo)) { Falla "No existe el archivo de notas: $archivo" }
+        $res = "$(Get-Content -Raw -Encoding UTF8 $archivo)".Trim()
     }
-    $changelog = (($changelog, ($puntos -join "`n")) | Where-Object { $_ }) -join "`n`n"
+    if ($textos) {
+        # Un punto por linea: se acepta un array o un texto con saltos de linea. Se quita la vineta que ya traiga
+        # ("- ", "* ", "• ") para no duplicarla, y se deja una sola "- " por punto (lista Markdown).
+        $puntos = foreach ($n in $textos) {
+            foreach ($l in ($n -split "`r?`n")) {
+                $t = $l.Trim()
+                if ($t) { '- ' + ($t -replace '^([-*+•]|\d+[.)])\s+', '') }
+            }
+        }
+        $res = (($res, ($puntos -join "`n")) | Where-Object { $_ }) -join "`n`n"
+    }
+    return $res
 }
+$ingles  = Armar-Notas $NotasIngles $NotasInglesArchivo
+$espanol = Armar-Notas $Notas $NotasArchivo
+if ([bool]$ingles -ne [bool]$espanol) {
+    $falta = if ($ingles) { 'espanol (-Notas o -NotasArchivo)' } else { 'ingles (-NotasIngles o -NotasInglesArchivo)' }
+    if ($Prueba) { Aviso "Faltan las notas en $falta." }
+    else { Falla "Faltan las notas en $falta. La app muestra las de su idioma: se necesitan las dos." }
+}
+# Los titulos deben coincidir con mobile_update_notes_heading (values y values-es). Ingles primero.
+$secciones = @()
+if ($ingles)  { $secciones += "## English`n`n$ingles" }
+if ($espanol) { $secciones += "## Español`n`n$espanol" }
+$changelog = $secciones -join "`n`n"
 if (-not $changelog) {
     if ($Prueba) { Aviso 'Sin notas (changelog vacio).' }
     else {
-        $r = Read-Host 'No diste -Notas ni -NotasArchivo. Publicar SIN changelog? (s/N)'
-        if ($r -notmatch '^[sSyY]') { Falla 'Abortado: falta el changelog (usa -Notas o -NotasArchivo).' }
+        $r = Read-Host 'No diste notas en ningun idioma. Publicar SIN changelog? (s/N)'
+        if ($r -notmatch '^[sSyY]') { Falla 'Abortado: falta el changelog (usa -NotasIngles y -Notas, o sus archivos).' }
     }
 }
 
@@ -267,12 +287,14 @@ $rutaJson = Join-Path $out 'update.json'
 [IO.File]::WriteAllText($rutaJson, ($update | ConvertTo-Json -Depth 5), $sinBom)
 
 if ($Prueba) {
-    $cab = 'VirusTotal: (modo de prueba, sin analizar) — PRUEBA, no publicar'
+    $cab = 'VirusTotal: (test, not analyzed / modo de prueba, sin analizar) — PRUEBA, no publicar'
 } else {
-    $cab = "VirusTotal: limpio (0/$engines) — [arm64-v8a]($($enlace['arm64-v8a'])) · [armeabi-v7a]($($enlace['armeabi-v7a']))"
+    $cab = "VirusTotal: clean / limpio (0/$engines) — [arm64-v8a]($($enlace['arm64-v8a'])) · [armeabi-v7a]($($enlace['armeabi-v7a']))"
 }
 $rutaNotas = Join-Path $out 'notas.md'
-[IO.File]::WriteAllText($rutaNotas, ($cab + "`n`n" + $changelog + "`n"), $sinBom)
+$cuerpo = $cab + "`n`n" + $changelog + "`n"
+if ($cuerpo.Length -gt 4000) { Aviso "El cuerpo tiene $($cuerpo.Length) caracteres: las apps hasta la 0.1.12 lo cortan en 4000." }
+[IO.File]::WriteAllText($rutaNotas, $cuerpo, $sinBom)
 
 # --- 7. Publicacion ------------------------------------------------------------
 $archivos = @()

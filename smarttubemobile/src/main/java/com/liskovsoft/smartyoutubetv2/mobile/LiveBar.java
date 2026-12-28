@@ -18,7 +18,6 @@ import com.liskovsoft.sharedutils.mylogger.Log;
  */
 final class LiveBar implements PlayerControlView.ProgressUpdateListener {
     private static final String TAG = LiveBar.class.getSimpleName();
-    private static final String LIVE_TEXT = "\u25CF EN VIVO";
     private static final int RED = 0xFFFF0000;
     private static final int GRAY = 0xFFAAAAAA;
     /** Margen para considerar que se está «en el borde» */
@@ -35,6 +34,8 @@ final class LiveBar implements PlayerControlView.ProgressUpdateListener {
         void seekTo(long positionMs);
     }
 
+    /** «● EN VIVO» en el idioma de la app; se arma una vez porque update corre en cada tick */
+    private final String mLiveText;
     private final Source mSource;
     private final TimeBar mBar;
     private final TextView mPosition;
@@ -46,6 +47,7 @@ final class LiveBar implements PlayerControlView.ProgressUpdateListener {
 
     private LiveBar(PlayerControlView controls, Source source, int barId, View separator) {
         mSource = source;
+        mLiveText = "\u25CF " + controls.getContext().getString(R.string.mobile_playlist_badge_live);
         mBar = controls.findViewById(barId);
         mPosition = controls.findViewById(com.google.android.exoplayer2.ui.R.id.exo_position);
         mDuration = controls.findViewById(com.google.android.exoplayer2.ui.R.id.exo_duration);
@@ -102,8 +104,8 @@ final class LiveBar implements PlayerControlView.ProgressUpdateListener {
             mDuration.setTextColor(atEdge ? RED : GRAY);
         }
         // Se vuelve a poner porque PlayerControlView reescribe la duración cuando cambia la línea de tiempo
-        if (!LIVE_TEXT.contentEquals(mDuration.getText())) {
-            mDuration.setText(LIVE_TEXT);
+        if (!mLiveText.contentEquals(mDuration.getText())) {
+            mDuration.setText(mLiveText);
         }
     }
 
@@ -120,7 +122,7 @@ final class LiveBar implements PlayerControlView.ProgressUpdateListener {
             mSeparator.setVisibility(live ? View.INVISIBLE : View.VISIBLE);
         }
         if (live) {
-            mDuration.setText(LIVE_TEXT);
+            mDuration.setText(mLiveText);
         } else {
             if (mPosition != null) {
                 mPosition.setVisibility(View.VISIBLE);

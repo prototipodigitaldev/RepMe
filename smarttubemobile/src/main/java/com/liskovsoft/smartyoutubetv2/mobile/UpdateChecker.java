@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -44,6 +45,8 @@ final class UpdateChecker {
             "github.com", "api.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"));
     private static final String VT_HOST = "www.virustotal.com";
     private static final int MAX_RELEASE_BYTES = 512 * 1024;
+    /** Título Markdown: nivel (#) y texto sin espacios ni \r al final. */
+    private static final Pattern HEADING = Pattern.compile("(?m)^[ \\t]*(#+)[ \\t]+(.*?)[ \\t\\r]*$");
     private static final int MAX_UPDATE_JSON_BYTES = 64 * 1024;
     static final long MAX_APK_BYTES = 150L * 1024 * 1024;
     private static final long CHECK_EVERY_MS = 12L * 60 * 60 * 1000;
@@ -316,13 +319,41 @@ final class UpdateChecker {
         }
     }
 
-    /** Body de la release tal cual (Markdown), con tope de 4000 caracteres; se le da formato al mostrarlo (MarkdownLite). */
+    /** Body de la release tal cual (Markdown, con los dos idiomas), con tope de 8000 caracteres; se le da formato al mostrarlo (MarkdownLite). */
     static String limitBody(String md) {
         if (md == null) {
             return "";
         }
         String text = md.trim();
-        return text.length() > 4000 ? text.substring(0, 4000) + "…" : text;
+        return text.length() > 8000 ? text.substring(0, 8000) + "…" : text;
+    }
+
+    /**
+     * Sección del cuerpo de la release cuyo título Markdown es «heading», hasta el siguiente título del mismo nivel o superior.
+     * Sin esa sección (releases viejas u ofertas en caché) o si está vacía, devuelve el texto completo.
+     */
+    static String notesFor(String md, String heading) {
+        if (md == null) {
+            return "";
+        }
+        Matcher m = HEADING.matcher(md);
+        while (m.find()) {
+            if (!m.group(2).equalsIgnoreCase(heading)) {
+                continue;
+            }
+            int level = m.group(1).length();
+            int start = m.end();
+            int end = md.length();
+            while (m.find()) {
+                if (m.group(1).length() <= level) {
+                    end = m.start();
+                    break;
+                }
+            }
+            String section = md.substring(start, end).trim();
+            return section.isEmpty() ? md : section;
+        }
+        return md;
     }
 
     // ---- Red ----

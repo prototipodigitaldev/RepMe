@@ -125,7 +125,7 @@
             android:layout_width="36dp"
             android:layout_height="40dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Me gusta"
+            android:contentDescription="@string/shorts_like"
             android:padding="8dp"
             android:src="@drawable/ic_thumb_up_outline"
             android:tint="#CCCCCC"/>
@@ -135,7 +135,7 @@
             android:layout_width="36dp"
             android:layout_height="40dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Comentarios"
+            android:contentDescription="@string/comments_title"
             android:padding="8dp"
             android:src="@drawable/ic_chat"
             android:tint="#CCCCCC"/>
@@ -145,7 +145,7 @@
             android:layout_width="36dp"
             android:layout_height="40dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Guardar"
+            android:contentDescription="@string/shorts_save"
             android:padding="8dp"
             android:src="@drawable/ic_playlist_add"
             android:tint="#CCCCCC"/>
@@ -155,7 +155,7 @@
             android:layout_width="36dp"
             android:layout_height="40dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Más opciones"
+            android:contentDescription="@string/mobile_playlist_more"
             android:padding="6dp"
             android:src="@drawable/ic_more_vert"
             android:tint="#CCCCCC"/>

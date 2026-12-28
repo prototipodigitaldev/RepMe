@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="mobile_playlist_back">Atrás</string>
-    <string name="mobile_playlist_badge_live">EN VIVO</string>
-    <string name="mobile_playlist_badge_upcoming">PRÓXIMAMENTE</string>
-    <string name="mobile_playlist_more">Más opciones</string>
+    <string name="mobile_playlist_back">Back</string>
+    <string name="mobile_playlist_badge_live">LIVE</string>
+    <string name="mobile_playlist_badge_upcoming">UPCOMING</string>
+    <string name="mobile_playlist_more">More options</string>
 </resources>

@@ -300,7 +300,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mFullscreenButton = mPlayerView.findViewById(R.id.playback_fullscreen);
 
         mPlaybackPresenter = PlaybackPresenter.instance(activity);
-        mAdapter = new PlaybackListAdapter((int) (160 * getResources().getDisplayMetrics().density), new PlaybackListAdapter.Listener() {
+        mAdapter = new PlaybackListAdapter(requireContext(), (int) (160 * getResources().getDisplayMetrics().density), new PlaybackListAdapter.Listener() {
             @Override
             public void onButton(int buttonId, int currentState) {
                 if (buttonId == R.id.action_channel) {

@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.mobile;
 
+import android.content.Context;
 import android.graphics.Color;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
@@ -68,6 +69,8 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     }
 
     private final Listener mListener;
+    private final String mUpNextHeader;
+    private final String mMoreHeader;
     private final int mThumbWidth;
     private final int mThumbHeight;
     private final List<Section> mSections = new ArrayList<>();
@@ -90,10 +93,13 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     private boolean mChatAvailable;
     private boolean mChatSheetShown;
 
-    PlaybackListAdapter(int thumbWidth, Listener listener) {
+    PlaybackListAdapter(Context context, int thumbWidth, Listener listener) {
         mThumbWidth = thumbWidth;
         mThumbHeight = thumbWidth * 9 / 16;
         mListener = listener;
+        // Se leen una vez: rebuild() no tiene vista a mano
+        mUpNextHeader = context.getString(R.string.mobile_up_next_header);
+        mMoreHeader = context.getString(R.string.more_videos_title);
     }
 
     // ---- Información del video ----
@@ -438,9 +444,9 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             // Las sugerencias van bajo «A continuación»
             String header;
             if (!nextShown) {
-                header = "A continuación";
+                header = mUpNextHeader;
             } else {
-                header = TextUtils.isEmpty(section.title) ? "Más videos" : section.title;
+                header = TextUtils.isEmpty(section.title) ? mMoreHeader : section.title;
             }
 
             // YouTube manda muchos grupos de un solo video con el mismo título: un solo encabezado seguido
@@ -599,8 +605,8 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
 
             String likes = video != null ? video.likeCount : null;
             String dislikes = video != null ? video.dislikeCount : null;
-            bindReaction(likeIcon, likeCount, mLikeState, likes, "Me gusta", R.drawable.ic_thumb_up);
-            bindReaction(dislikeIcon, dislikeCount, mDislikeState, dislikes, "No me gusta", R.drawable.ic_thumb_up);
+            bindReaction(likeIcon, likeCount, mLikeState, likes, itemView.getContext().getString(R.string.shorts_like), R.drawable.ic_thumb_up);
+            bindReaction(dislikeIcon, dislikeCount, mDislikeState, dislikes, itemView.getContext().getString(R.string.shorts_dislike), R.drawable.ic_thumb_up);
 
             String author = video != null ? video.author : null;
             boolean hasAuthor = !isEmptyText(author);
@@ -623,7 +629,7 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             }
 
             boolean subscribed = mSubscribeState == PlayerUI.BUTTON_ON;
-            subscribe.setText(subscribed ? "SUSCRITO" : "SUSCRIBIRSE");
+            subscribe.setText(subscribed ? R.string.mobile_subscribed_caps : R.string.mobile_subscribe_caps);
             subscribe.setTextColor(subscribed ? GRAY : RED);
             subscribe.setVisibility(hasAuthor ? View.VISIBLE : View.INVISIBLE);
 
@@ -749,10 +755,10 @@ class PlaybackListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             boolean live = false;
 
             if (video.isLive) {
-                text = "EN VIVO";
+                text = itemView.getContext().getString(R.string.mobile_playlist_badge_live);
                 live = true;
             } else if (video.isUpcoming) {
-                text = "PRÓXIMAMENTE";
+                text = itemView.getContext().getString(R.string.mobile_playlist_badge_upcoming);
             } else if (video.getDurationMs() > 0) {
                 text = ServiceHelper.millisToTimeText(video.getDurationMs());
             } else if (!TextUtils.isEmpty(video.badge)) {
