@@ -162,7 +162,7 @@
     <string name="player_speed">Velocidad de reproducción</string>
     <string name="player_subtitles">Subtítulos</string>
     <string name="player_audio_track">Pista de audio</string>
-    <string name="player_background">En marcha</string>
+    <string name="player_background">Segundo plano</string>
     <string name="player_background_on">Activado</string>
     <string name="player_background_off">Desactivado</string>
     <string name="playback_channel">Reproducción</string>

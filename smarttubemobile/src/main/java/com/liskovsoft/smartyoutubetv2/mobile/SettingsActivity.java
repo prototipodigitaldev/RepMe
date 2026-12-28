@@ -171,7 +171,7 @@ public class SettingsActivity extends MobileActivity {
 
     private void buildPlayback() {
         addGroup(R.string.set_group_playback);
-        // Mismo dato y misma lógica que PlayerSettingsSheet («En marcha»)
+        // Mismo dato y misma lógica que PlayerSettingsSheet («Segundo plano»)
         addSwitch(R.string.set_background_play, () -> MobilePlaybackService.isVideoBackgroundEnabled(this), on ->
                 mPlayerData.setBackgroundMode(on ? PlayerConstants.BACKGROUND_MODE_SOUND : PlayerConstants.BACKGROUND_MODE_DEFAULT));
 

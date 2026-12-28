@@ -100,7 +100,7 @@ public class MobilePlaybackService extends Service {
 
     // ---- API para PlaybackFragment ----
 
-    /** El audio de videos normales solo sigue en segundo plano si «En marcha» está activado (ajuste de common). */
+    /** El audio de videos normales solo sigue en segundo plano si «Segundo plano» está activado (ajuste de common). */
     static boolean isVideoBackgroundEnabled(Context context) {
         return PlayerData.instance(context).getBackgroundMode() == PlayerConstants.BACKGROUND_MODE_SOUND;
     }

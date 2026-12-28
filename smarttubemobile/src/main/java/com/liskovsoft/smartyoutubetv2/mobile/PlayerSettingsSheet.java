@@ -33,7 +33,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Hoja inferior de ajustes del reproductor (tuerca): Calidad, Velocidad, Subtítulos, Pista de audio y «En marcha» (audio en segundo plano).
+ * Hoja inferior de ajustes del reproductor (tuerca): Calidad, Velocidad, Subtítulos, Pista de audio y «Segundo plano» (audio en segundo plano).
  * No tiene lógica propia de reproducción: las listas salen de PlaybackFragment (ExoPlayerController) y se aplican como en
  * los diálogos de TV (HQDialogController.selectFormat, AppDialogUtil.createSpeedListCategory). Solo trabaja al tocar.
  */

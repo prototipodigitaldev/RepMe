@@ -105,7 +105,7 @@ import java.util.List;
  * Reproductor móvil: capa a pantalla completa dentro de MainActivity (antes era PlaybackActivity, una Activity aparte).
  * Equivale a PlaybackActivity + PlaybackFragment (TV), sin Leanback.<br/>
  * Implementa PlaybackView directamente (la plantilla es EmbedPlayerView) y usa el PlayerView estándar de ExoPlayer.<br/>
- * Ciclo de vida copiado de PlaybackFragment: el player se crea en onStart y se libera en onStop (salvo música o «En marcha»).
+ * Ciclo de vida copiado de PlaybackFragment: el player se crea en onStart y se libera en onStop (salvo música o «Segundo plano»).
  * Se agrega una sola vez y se esconde (hide) al bajar con música sonando; se quita del todo al cerrar.
  * Un video normal, al bajarlo, queda como cuadro flotante sobre la pantalla principal (estado mMini, ver MiniVideoController).
  * Los métodos de interfaz sin equivalente móvil (sugerencias, chat, overlay de TV...) son no-op.
@@ -493,12 +493,12 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             return;
         }
 
-        // Música: siempre sigue sonando. Video normal: solo con «En marcha» activado en la tuerca.
+        // Música: siempre sigue sonando. Video normal: solo con «Segundo plano» activado en la tuerca.
         Activity activity = getActivity();
         boolean finishing = mClosing || activity == null || activity.isFinishing();
         if (mPlayer != null && !finishing && (mMusicSession || MobilePlaybackService.isVideoBackgroundEnabled(requireContext()))) {
             mIsEngineBlocked = true;
-            // «En marcha» con video normal: en segundo plano no se ve, así que no se baja video
+            // «Segundo plano» con video normal: en segundo plano no se ve, así que no se baja video
             if (!mMusicSession) {
                 setVideoRendererOff(true);
             }
