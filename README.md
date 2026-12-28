@@ -41,9 +41,28 @@ RepMe is a fork of [SmartTube](https://github.com/yuliskov/SmartTube) adapted fo
 - Pull down to refresh.
 - Built-in, verified updater (see below).
 
+## RepMe, SmartTube and NewPipe
+
+All three are free, open source and ad-free. They are made for different uses:
+
+| | RepMe | [SmartTube](https://github.com/yuliskov/SmartTube) | [NewPipe](https://github.com/TeamNewPipe/NewPipe) |
+|---|---|---|---|
+| Made for | Android phones | Android TVs and TV boxes | Android phones and tablets |
+| Main focus | Music, plus regular videos | Watching videos on a TV | Lightweight player for several services |
+| Google account sign-in | Yes, optional | Yes, optional | No, subscriptions are kept in the app |
+| SponsorBlock | Yes | Yes | No |
+| Background playback | Yes | Yes | Yes |
+| Downloads videos and audio | No | No | Yes |
+| Other services | No, YouTube only | No, YouTube only | PeerTube, SoundCloud, Bandcamp, media.ccc.de |
+| On F-Droid | No | Yes | Yes |
+
+- **Watching on a TV?** Use SmartTube.
+- **Want downloads, or no Google account at all?** NewPipe is a better fit.
+- **Want your account, your music and SponsorBlock on your phone?** That is what RepMe is for.
+
 ## How to install
 
-1. Go to [Releases](https://github.com/prototipodigitaldev/RepMe/releases) and open the latest version (currently 0.1.9).
+1. Open the [latest release](https://github.com/prototipodigitaldev/RepMe/releases/latest).
 2. Download **only one** APK, depending on your phone:
    - `RepMe-ststable-arm64-v8a-release.apk`: for almost all current phones (64-bit processor). If you're not sure which one to pick, try this one first.
    - `RepMe-ststable-armeabi-v7a-release.apk`: for older or 32-bit phones.
@@ -51,6 +70,15 @@ RepMe is a fork of [SmartTube](https://github.com/yuliskov/SmartTube) adapted fo
 4. Confirm the installation.
 
 If your phone says it can't install the APK, try the other one.
+
+### With Obtainium
+
+[Obtainium](https://github.com/ImranR98/Obtainium) installs apps straight from their releases page and tells you when there is a new version.
+
+1. In Obtainium, tap **Add app**.
+2. In **App source URL**, paste `https://github.com/prototipodigitaldev/RepMe`.
+3. Leave **Attempt to filter APKs by CPU architecture if possible** turned on, so it picks the right APK for your phone.
+4. Tap **Add**, then install RepMe from its page in Obtainium.
 
 ## How the updater works
 
