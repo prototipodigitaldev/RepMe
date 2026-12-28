@@ -1,19 +1,20 @@
 # RepMe Privacy Policy
 
-**Effective date:** 2026-12-11
+**Effective date:** 2026-12-28
 
 ## Summary
 
 - RepMe **has no servers of its own**. The developer does not receive any of your data.
 - Your account, your history and your settings are stored **only on your phone**.
-- The app talks directly to YouTube/Google to show you videos, to GitHub to check for updates, and to two community services (SponsorBlock and Return YouTube Dislike), which only receive the video ID.
-- There are no analytics, no crash reports and no ads.
+- The app talks directly to YouTube/Google to show you videos (and to play them on your TV if you cast), to GitHub to check for updates, and to two community services (SponsorBlock and Return YouTube Dislike), which only receive the video ID.
+- RepMe has no analytics of its own, no crash reports and no ads.
 
 ## What is stored on your phone
 
 - **Your YouTube session** (if you sign in): the access keys issued by Google. They are stored in the app's private storage, encrypted (AES-256-GCM) with a key kept in your phone's Android Keystore, and are never sent to the developer. You sign in on Google's official page; RepMe never sees your password.
 - **Search and watch history**, subscriptions and lists the app needs in order to work.
 - **Your settings** (language, region, autoplay, etc.) and some caches (for example, channel avatars).
+- **A random ID for casting**, created the first time you cast. It identifies the app to YouTube and your TV as a remote control, and contains no account or phone data.
 
 **How to delete it:**
 - Search history: RepMe Settings, "Clear search history". You can also turn off saving it.
@@ -25,6 +26,7 @@
 ## Services it connects to
 
 - **YouTube / Google** (youtube.com, googlevideo.com, i.ytimg.com and Google servers): for videos, searches, thumbnails and sign-in. Google may receive your IP address and what you watch, as with any YouTube client. [Google Privacy Policy](https://policies.google.com/privacy)
+- **Casting to a TV** (Google Cast and youtube.com): if your phone has Google Play services, opening the player starts Google's Cast library, which looks for Chromecast and Google TV devices on your local network. Only when you choose a TV, RepMe sends YouTube the video ID, the playback position, the TV's screen ID and the random casting ID, so the TV's YouTube app can play the video. RepMe does not send your account with this. The Cast library belongs to Google and may collect its own usage data under the [Google Privacy Policy](https://policies.google.com/privacy).
 - **GitHub** (api.github.com and github.com): to find out whether there is a new version and download it from `prototipodigitaldev/RepMe`. No account data is sent. [GitHub Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)
 - **Third-party community services** inherited from SmartTube. The app sends them **the ID of the video** you are watching (never your account):
   - [SponsorBlock](https://sponsor.ajay.app) (sponsor.ajay.app): to skip sponsors and other segments. **On by default.**
@@ -41,12 +43,12 @@
 - **Notifications**: for playback controls and update notices.
 - **Foreground service (playback) and wake lock**: so audio keeps playing with the screen off.
 - **Install packages**: to install the RepMe update you accept. Android asks you to confirm.
-- **Wi-Fi multicast**: for remote control from other devices on your local network.
+- **Wi-Fi multicast**: to find and communicate with devices on your local network.
 - **Storage, display over other apps and Bluetooth**: declared by SmartTube's shared code. RepMe mobile does not use them to collect data, and Android does not grant them without your action.
 
 ## What RepMe does not do
 
-- It does not use analytics or Firebase/Crashlytics in the mobile version.
+- It does not use analytics of its own or Firebase/Crashlytics in the mobile version. For Google's Cast library, see "Casting to a TV" above.
 - It does not show its own or third-party ads.
 - It does not sell or share your data; the developer does not receive it.
 - It does not read your contacts, location, camera or microphone.

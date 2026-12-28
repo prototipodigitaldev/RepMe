@@ -35,6 +35,7 @@ RepMe is a fork of [SmartTube](https://github.com/yuliskov/SmartTube) adapted fo
 - **Music** mode in the bottom bar, with a mini player and an "Up next" tab.
 - A player that slides up and down within the home screen, with subtitles, quality, speed and audio track.
 - Background playback, with controls in the notification and on the lock screen.
+- **Cast** button in the player, to watch the video on your Chromecast or Google TV.
 - Shorts and live chat.
 - Mobile-friendly sign-in and multiple accounts.
 - **Settings** screen: light, dark or system theme; video and audio quality; autoplay; double tap to seek; subtitle style; language and region; pause or clear history.
@@ -52,6 +53,7 @@ All three are free, open source and ad-free. They are made for different uses:
 | Google account sign-in | Yes, optional | Yes, optional | No, subscriptions are kept in the app |
 | SponsorBlock | Yes | Yes | No |
 | Background playback | Yes | Yes | Yes |
+| Casting | Sends videos to Chromecast and Google TV | Receives videos cast from a phone | Opens videos in Kodi |
 | Downloads videos and audio | No | No | Yes |
 | Other services | No, YouTube only | No, YouTube only | PeerTube, SoundCloud, Bandcamp, media.ccc.de |
 | On F-Droid | No | Yes | Yes |
