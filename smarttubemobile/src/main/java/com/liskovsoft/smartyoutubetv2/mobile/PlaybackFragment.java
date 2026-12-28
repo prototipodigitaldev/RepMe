@@ -13,6 +13,7 @@ import android.os.Bundle;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.OrientationEventListener;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -31,6 +32,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -128,8 +130,10 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private RecyclerView mList;
     private ImageButton mFullscreenButton;
     private PlaybackListAdapter mAdapter;
-    // Tras salir de pantalla completa se suelta el bloqueo de orientación en cuanto llega el giro a vertical
+    // Tras salir de pantalla completa, el bloqueo en vertical se suelta cuando el teléfono está parado (waitForUpright)
     private boolean mReleaseOrientationLock;
+    // Solo encendido mientras se espera a que el teléfono esté parado para soltar el bloqueo en vertical
+    private OrientationEventListener mUprightListener;
     private ShortsController mShorts;
     private static final float SHORTS_COMMENTS_FRACTION = 0.63f; // alto de la hoja de comentarios sobre un Short
     // Chat en vivo (solo lectura): receptor activo, hoja y si el usuario la cerró con la X
@@ -422,6 +426,12 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         mAutoplayButton = mPlayerView.findViewById(R.id.playback_autoplay);
         mAutoplayButton.setOnClickListener(v -> toggleAutoplay());
         mCastButton = mPlayerView.findViewById(R.id.playback_cast);
+        // Su ícono (18 de 24dp de alto) no se estira al botón y sale a la densidad del sistema, no a la que impone
+        // la app: la escala se calcula para que mida 25dp como los vecinos en cualquier teléfono
+        DisplayMetrics metrics = mPlayerView.getResources().getDisplayMetrics();
+        float castScale = 25f / 18f * metrics.density * DisplayMetrics.DENSITY_DEFAULT / metrics.densityDpi;
+        mCastButton.setScaleX(castScale);
+        mCastButton.setScaleY(castScale);
         mPlayerView.findViewById(R.id.playback_settings).setOnClickListener(v -> new PlayerSettingsSheet(this, this::refreshCcButton).show());
         mShorts = new ShortsController(this, (ViewGroup) mRoot, mPlayerView, mVideoBox, mList, mFullscreenButton);
         mMiniVideo = new MiniVideoController(this, mRoot, mPlayerView, mVideoBox);
@@ -523,6 +533,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     public void onDestroy() {
         super.onDestroy();
         mDestroyed = true;
+        stopWaitingUpright();
         if (mMiniVideo != null) {
             mMiniVideo.cancel();
             mMiniVideo.stop();
@@ -586,6 +597,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
                 MobileActivity.restoreSystemBars(activity);
                 activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
                 mReleaseOrientationLock = false;
+                stopWaitingUpright();
             }
         }
     }
@@ -602,6 +614,9 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         applyResizeSetting(); // por si se cambió en Ajustes mientras la capa estaba oculta
         mPlaybackPresenter.onViewResumed();
         mShorts.onResume();
+        if (mReleaseOrientationLock && !isLandscape()) {
+            waitForUpright();
+        }
         initCast();
     }
 
@@ -622,6 +637,7 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             return;
         }
         mLayerResumed = false;
+        stopWaitingUpright(); // sin sensor en segundo plano; layerResumed lo vuelve a encender
 
         mPlaybackPresenter.onViewPaused();
         mShorts.onPause();
@@ -2226,6 +2242,8 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
         if (isLandscape()) {
             exitFullscreen();
         } else {
+            mReleaseOrientationLock = false;
+            stopWaitingUpright();
             requireActivity().setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         }
     }
@@ -2233,6 +2251,46 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     private void exitFullscreen() {
         mReleaseOrientationLock = true;
         requireActivity().setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+    }
+
+    /**
+     * Ya en vertical, el bloqueo se suelta solo cuando el teléfono está parado de verdad: con él acostado, soltarlo
+     * enseguida hace que el sensor lo vuelva a girar. Sin sensor de giro se suelta al momento.
+     */
+    private void waitForUpright() {
+        // Uno nuevo en cada espera: reutilizado no avisa si el ángulo es el mismo de la última vez y quedaría trabado
+        stopWaitingUpright();
+        mUprightListener = new OrientationEventListener(requireContext().getApplicationContext()) {
+            @Override
+            public void onOrientationChanged(int degrees) {
+                // Plano sobre la mesa (ORIENTATION_UNKNOWN) no cuenta como parado
+                if (degrees != ORIENTATION_UNKNOWN && (degrees <= 30 || degrees >= 330)) {
+                    releaseOrientationLock();
+                }
+            }
+        };
+        if (mUprightListener.canDetectOrientation()) {
+            mUprightListener.enable();
+        } else {
+            releaseOrientationLock();
+        }
+    }
+
+    /** Deja que la pantalla vuelva a seguir al sensor. */
+    private void releaseOrientationLock() {
+        stopWaitingUpright();
+        Activity activity = getActivity();
+        if (mReleaseOrientationLock && activity != null) {
+            mReleaseOrientationLock = false;
+            activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        }
+    }
+
+    private void stopWaitingUpright() {
+        if (mUprightListener != null) {
+            mUprightListener.disable();
+            mUprightListener = null;
+        }
     }
 
     /** Atrás (botón del sistema, la X de la barra superior o la pantalla Canción). */
@@ -2790,10 +2848,8 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             mPlayerView.findViewById(R.id.playback_controls_root).setPadding(0, 0, 0, 0);
             host().refreshInsets();
 
-            if (mReleaseOrientationLock) {
-                // Ya en vertical: de nuevo que siga al sensor
-                mReleaseOrientationLock = false;
-                requireActivity().setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            if (mReleaseOrientationLock && mLayerResumed) {
+                waitForUpright(); // en pausa lo enciende layerResumed
             }
         }
     }
