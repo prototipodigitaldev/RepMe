@@ -79,8 +79,8 @@ If your phone says it can't install the APK, try the other one.
 
 1. In Obtainium, tap **Add app**.
 2. In **App source URL**, paste `https://github.com/prototipodigitaldev/RepMe`.
-3. Leave **Attempt to filter APKs by CPU architecture if possible** turned on, so it picks the right APK for your phone.
-4. Tap **Add**, then install RepMe from its page in Obtainium.
+3. Tap the **+** button to the right of the address. Leave all the options below as they are: Obtainium picks the right APK for your phone.
+4. The RepMe page opens. Tap **Install** there.
 
 ## How the updater works
 
