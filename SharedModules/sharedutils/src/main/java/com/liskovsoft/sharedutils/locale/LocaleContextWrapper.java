@@ -32,7 +32,14 @@ public class LocaleContextWrapper extends ContextWrapper {
             return context;
         }
 
-        Configuration configuration = res.getConfiguration();
+        // Pass only what changes: a full Configuration would freeze the startup orientation
+        // (and res.getConfiguration() is the live object, so it must not be mutated).
+        Configuration configuration = new Configuration();
+        configuration.fontScale = 0; // 0 = don't override the font scale
+
+        // Overrides don't stack across createConfigurationContext calls: keep the night mode
+        // that an inner wrapper (e.g. the mobile theme setting) may have applied.
+        configuration.uiMode = res.getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
 
         if (customMetrics != null) {
             configuration.densityDpi = (int) (customMetrics.density * 160); // 160 is the baseline DPI

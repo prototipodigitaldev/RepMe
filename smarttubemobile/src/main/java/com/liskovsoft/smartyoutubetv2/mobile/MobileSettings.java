@@ -164,15 +164,17 @@ final class MobileSettings {
     /**
      * Las Activity heredan de FragmentActivity (no AppCompatActivity), así que AppCompatDelegate no les cambia
      * el modo noche: se fuerza el bit de noche de uiMode en su contexto, antes de inflar nada.
+     * Solo se pasa lo que cambia: una Configuration completa congelaría la orientación del arranque.
      */
     static Context wrap(Context base) {
         int mode = getThemeMode(base);
         if (mode == THEME_SYSTEM) {
             return base;
         }
-        Configuration config = new Configuration(base.getResources().getConfiguration());
-        config.uiMode = (config.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
-                | (mode == THEME_DARK ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
+        Configuration config = new Configuration();
+        config.fontScale = 0; // 0 = no imponer la escala de letra
+        // Solo el bit de noche: el tipo queda sin definir y lo pone el sistema
+        config.uiMode = mode == THEME_DARK ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO;
         return base.createConfigurationContext(config);
     }
 }
