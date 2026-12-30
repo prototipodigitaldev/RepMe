@@ -275,4 +275,14 @@
     <string name="mobile_subscribers_word">subscribers</string>
     <!-- Título de la sección de este idioma en el cuerpo de la release; debe coincidir con scripts/publicar-release.ps1 -->
     <string name="mobile_update_notes_heading">English</string>
+    <string name="mobile_download">Download</string>
+    <string name="mobile_download_progress">Downloading… %1$d%%</string>
+    <string name="mobile_download_remove">Remove download</string>
+    <string name="mobile_download_started">Downloading song…</string>
+    <string name="mobile_download_done">Song downloaded</string>
+    <string name="mobile_download_busy">Another download is in progress</string>
+    <string name="mobile_download_no_network">No connection</string>
+    <string name="mobile_download_no_space">Not enough storage</string>
+    <string name="mobile_download_refused">YouTube didn\'t allow the download</string>
+    <string name="mobile_download_error">Couldn\'t download the song</string>
 </resources>

@@ -250,6 +250,13 @@ public class SuggestionsController extends BasePlayerController {
         }
 
         clearSuggestionsIfNeeded(video);
+
+        // Suena el archivo local (sin conexión): pedir sugerencias solo daría un aviso de error
+        if (video != null && VideoLoaderController.getLocalUri(video.videoId) != null) {
+            disposeActions();
+            return;
+        }
+
         loadMetadata(video, metadata -> updateSuggestions(metadata, video));
     }
 

@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
 
 
+import android.net.Uri;
+
 import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
 import com.liskovsoft.mediaserviceinterfaces.ServiceManager;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaFormat;
@@ -25,11 +27,30 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 
+import java.util.Collections;
+
 import io.reactivex.disposables.Disposable;
 
 public class VideoLoaderController extends BasePlayerController {
     private static final String TAG = VideoLoaderController.class.getSimpleName();
     private static final int MIN_SHUFFLE_SIZE = 30;
+
+    /** Copia local de un video (descargas de la app móvil). */
+    public interface LocalSource {
+        /** Uri del archivo, o null para cargar de la red como siempre. */
+        Uri getUri(String videoId);
+    }
+
+    private static LocalSource sLocalSource; // en la TV nadie la registra
+
+    public static void setLocalSource(LocalSource source) {
+        sLocalSource = source;
+    }
+
+    static Uri getLocalUri(String videoId) {
+        return sLocalSource != null && videoId != null ? sLocalSource.getUri(videoId) : null;
+    }
+
     private final Playlist mPlaylist;
     private Video mPendingVideo;
     private SuggestionsController mSuggestionsController;
@@ -224,6 +245,9 @@ public class VideoLoaderController extends BasePlayerController {
 
         if (current.nextMediaItem != null) {
             openVideoInt(Video.from(current.nextMediaItem));
+        } else if (getLocalUri(current.videoId) != null) {
+            // Archivo local sin conexión: no hay sugerencias que esperar (evita el aviso y el reintento cada segundo)
+            return;
         } else if (!current.isSynced) { // Maybe there's nothing left. E.g. when casting from phone
             // Wait in a loop while suggestions have been loaded...
             if (showLoadingMsg) {
@@ -242,6 +266,13 @@ public class VideoLoaderController extends BasePlayerController {
             return;
         }
 
+        Uri localUri = getLocalUri(video.videoId);
+
+        if (localUri != null) {
+            openLocal(localUri);
+            return;
+        }
+
         // Fix no progress on next video (the engine may still buffering a bit)
         //getPlayer().showProgressBar(true);
         Utils.post(mShowProgressBar);
@@ -256,6 +287,19 @@ public class VideoLoaderController extends BasePlayerController {
                                getPlayer().showProgressBar(false);
                                mErrorFixerController.runFormatErrorAction(error);
                            });
+    }
+
+    /**
+     * Lo mismo que processFormatInfo para un archivo del teléfono. Título y artista ya vienen en el Video y la
+     * duración la da el motor.
+     */
+    private void openLocal(Uri uri) {
+        disposeActions();
+        Utils.removeCallbacks(mShowProgressBar);
+        Log.d(TAG, "Loading local file...");
+        getPlayer().openUrlList(Collections.singletonList(uri.toString()));
+        getPlayer().showProgressBar(false);
+        getPlayer().showBackground(null);
     }
 
     private void processFormatInfo(MediaItemFormatInfo formatInfo) {

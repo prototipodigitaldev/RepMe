@@ -7,6 +7,7 @@ import androidx.annotation.NonNull;
 import androidx.work.Configuration;
 
 import com.liskovsoft.sharedutils.helpers.FileHelpers;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoLoaderController;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.ChannelPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.AppDialogView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.BrowseView;
@@ -59,6 +60,9 @@ public class MobileApplication extends Application implements Configuration.Prov
         // En el celular no se abre el selector «Seleccionar cuenta» tras iniciar sesión: la cuenta nueva ya queda activa
         com.liskovsoft.smartyoutubetv2.common.app.presenters.YTSignInPresenter.sShowAccountSelectionOnSuccess = false;
         com.liskovsoft.youtubeapi.auth.V2.AuthService.sTolerateNetworkErrorsOnPolling = true;
+
+        // Sin conexión, el reproductor de common usa la canción descargada
+        VideoLoaderController.setLocalSource(videoId -> SongDownloads.offlineUri(this, videoId));
 
         setupViewManager();
         // Sin ChannelView (pantalla de TV): los canales se abren como lista de videos

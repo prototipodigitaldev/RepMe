@@ -106,6 +106,7 @@ final class SongMenuSheet {
                 Utils.displayShareVideoDialog(c, v.videoId);
             }));
         }
+        addDownloadRow(rows);
         if (hasId && signed) {
             rows.addView(MusicSheet.row(c, R.drawable.ic_playlist_add, c.getString(R.string.mobile_menu_add_to_list), this::showSaveIn));
         }
@@ -150,6 +151,29 @@ final class SongMenuSheet {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.setPadding(0, 0, 0, MusicSheet.dp(c, 8));
         mSheet.setBody(root, scroll);
+    }
+
+    /** Descargar, el avance (sin acción) o quitar lo descargado. El avance es el del momento de abrir la hoja. */
+    private void addDownloadRow(LinearLayout rows) {
+        final Context c = mContext;
+        final String id = mVideo.videoId;
+        if (!SongDownloads.isValidId(id)) {
+            return;
+        }
+        if (SongDownloads.find(c, id) != null) {
+            rows.addView(MusicSheet.row(c, R.drawable.ic_download_done, c.getString(R.string.mobile_download_remove), () -> {
+                mSheet.dismiss();
+                SongDownloads.remove(c, id);
+            }));
+        } else if (SongDownloads.isDownloading(id)) {
+            rows.addView(MusicSheet.row(c, R.drawable.ic_download,
+                    c.getString(R.string.mobile_download_progress, SongDownloads.percent()), () -> { }));
+        } else if (!mVideo.isLive) {
+            rows.addView(MusicSheet.row(c, R.drawable.ic_download, c.getString(R.string.mobile_download), () -> {
+                mSheet.dismiss();
+                SongDownloads.start(c, id);
+            }));
+        }
     }
 
     private static View header(Context c, Video v) {
