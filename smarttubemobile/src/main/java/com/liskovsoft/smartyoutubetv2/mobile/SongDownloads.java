@@ -4,7 +4,6 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.net.Uri;
-import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -13,6 +12,7 @@ import android.util.Log;
 import androidx.annotation.Nullable;
 
 import com.liskovsoft.sharedutils.helpers.MessageHelpers;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.youtubeapi.common.helpers.AppClient;
 import com.liskovsoft.youtubeapi.videoinfo.V2.VideoInfoService;
 import com.liskovsoft.youtubeapi.videoinfo.models.VideoInfo;
@@ -25,14 +25,15 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import io.reactivex.schedulers.Schedulers;
 
 /**
- * Canciones guardadas en el teléfono: solo el audio, en la carpeta propia de la app (sin permisos).
- * El archivo con su nombre final existe únicamente si está completo; mientras baja es <videoId>.part.
- * Prueba de viabilidad: una descarga a la vez, sin cola, servicio ni notificación.
+ * Canciones guardadas en el teléfono: solo el audio. Baja a <videoId>.part en la carpeta privada y, ya completo, pasa
+ * a Música/RepMe (SongStorage) y queda anotado en el índice (SongIndex). Sin permisos.
+ * Una descarga a la vez, sin cola, servicio ni notificación.
  */
 final class SongDownloads {
     private static final String TAG = "SongDownloads";
@@ -41,6 +42,9 @@ final class SongDownloads {
     private static final int TIMEOUT_MS = 20_000;
     private static final String PART = ".part";
     private static final Pattern VALID_ID = Pattern.compile("[A-Za-z0-9_-]+");
+    // Versión anterior: <videoId>.webm|.m4a suelto en la carpeta privada
+    private static final Pattern OLD_FILE = Pattern.compile("([A-Za-z0-9_-]+)(\\.webm|\\.m4a)");
+    private static final Object LOCK = new Object(); // la descarga y la mudanza no se cruzan
 
     private static volatile String sId; // canción que se está bajando (null: ninguna)
     private static volatile int sPercent;
@@ -70,19 +74,19 @@ final class SongDownloads {
         return videoId != null && VALID_ID.matcher(videoId).matches();
     }
 
-    /** Archivo completo de la canción, o null. */
+    /** La canción guardada, o null. Barato: el índice está en memoria y solo se comprueba ese archivo. */
     @Nullable
-    static File find(Context context, String videoId) {
+    static Uri find(Context context, String videoId) {
         if (!isValidId(videoId)) {
             return null;
         }
-        File dir = dir(context);
-        File file = new File(dir, videoId + ".webm");
-        if (file.isFile()) {
-            return file;
+        SongIndex.Card card = SongIndex.get(context, videoId);
+        // Con otro tamaño no es el archivo que se guardó; si ya no está, se puede volver a bajar
+        if (card != null && SongStorage.size(context, card.uri) == card.size) {
+            return Uri.parse(card.uri);
         }
-        file = new File(dir, videoId + ".m4a");
-        return file.isFile() ? file : null;
+        File old = oldFile(context, videoId);
+        return old != null ? Uri.fromFile(old) : null;
     }
 
     static boolean isDownloading(String videoId) {
@@ -93,10 +97,27 @@ final class SongDownloads {
         return sPercent;
     }
 
+    /** Desde el hilo principal. */
     static void remove(Context context, String videoId) {
-        File file = find(context, videoId);
-        if (file != null && !file.delete()) {
-            Log.d(TAG, "No se pudo borrar " + videoId);
+        // El mismo cerrojo que al guardar, para que la mudanza no la reponga a la vez
+        synchronized (SongIndex.class) {
+            boolean removed = true;
+            SongIndex.Card card = SongIndex.get(context, videoId);
+            if (card != null) {
+                if (SongStorage.size(context, card.uri) != card.size || SongStorage.delete(context, card.uri)) {
+                    SongIndex.remove(context, videoId);
+                } else {
+                    removed = false;
+                }
+            }
+            File old = oldFile(context, videoId);
+            if (old != null && !old.delete()) {
+                removed = false;
+            }
+            if (!removed) {
+                Log.d(TAG, "No se pudo borrar " + videoId);
+                MessageHelpers.showMessage(context.getApplicationContext(), R.string.mobile_download_remove_error);
+            }
         }
     }
 
@@ -106,13 +127,13 @@ final class SongDownloads {
         if (isConnected(context)) {
             return null; // con internet todo sigue como siempre
         }
-        File file = find(context, videoId);
-        return file != null ? Uri.fromFile(file) : null;
+        return find(context, videoId);
     }
 
     /** Desde el hilo principal. */
-    static void start(Context context, String videoId) {
+    static void start(Context context, Video video) {
         final Context app = context.getApplicationContext();
+        final String videoId = video.videoId;
         if (!isValidId(videoId) || videoId.equals(sId)) {
             return;
         }
@@ -120,50 +141,150 @@ final class SongDownloads {
             MessageHelpers.showMessage(app, R.string.mobile_download_busy);
             return;
         }
+        // Lo que muestra la app, por si YouTube Music no da los datos
+        final String artist = SongRow.songSubtitle(video);
+        CharSequence full = SongRow.songTitleFull(context, video);
+        String mark = " · " + context.getString(R.string.mobile_song_video_mark);
+        String shown = full != null ? full.toString() : null;
+        final String title = shown != null && shown.endsWith(mark)
+                ? shown.substring(0, shown.length() - mark.length()) : shown;
         sId = videoId;
         sPercent = 0;
         MessageHelpers.showMessage(app, R.string.mobile_download_started);
-        Schedulers.io().scheduleDirect(() -> run(app, videoId));
+        Schedulers.io().scheduleDirect(() -> run(app, videoId, title, artist));
     }
 
-    private static void run(Context app, String videoId) {
+    private static void run(Context app, String videoId, String title, String artist) {
         File part = new File(dir(app), videoId + PART);
         int message;
-        try {
-            download(app, videoId, part);
-            message = R.string.mobile_download_done;
-        } catch (Failure e) {
-            Log.d(TAG, "Falló " + videoId + ": " + e.getMessage());
-            message = e.messageRes;
-        } catch (Throwable e) {
-            // Solo el tipo: el mensaje de una excepción de red puede traer la URL
-            Log.d(TAG, "Falló " + videoId + ": " + e.getClass().getSimpleName());
-            message = !isConnected(app) ? R.string.mobile_download_no_network
-                    : dir(app).getUsableSpace() < CHUNK_BYTES ? R.string.mobile_download_no_space
-                    : R.string.mobile_download_error;
-        }
-        if (part.exists() && !part.delete()) {
-            Log.d(TAG, "No se pudo borrar el .part de " + videoId);
+        synchronized (LOCK) {
+            try {
+                Source source = download(app, videoId, part);
+                SongInfo info = SongInfo.fetch(videoId);
+                store(app, part, videoId, source.extension, source.itag,
+                        info != null && info.title != null ? info.title : title,
+                        info != null && info.artist != null ? info.artist : artist,
+                        info != null ? info.album : null);
+                message = R.string.mobile_download_done;
+            } catch (Failure e) {
+                Log.d(TAG, "Falló " + videoId + ": " + e.getMessage());
+                message = e.messageRes;
+            } catch (Throwable e) {
+                // Solo el tipo: el mensaje de una excepción de red puede traer la URL
+                Log.d(TAG, "Falló " + videoId + ": " + e.getClass().getSimpleName());
+                message = !isConnected(app) ? R.string.mobile_download_no_network
+                        : dir(app).getUsableSpace() < CHUNK_BYTES ? R.string.mobile_download_no_space
+                        : R.string.mobile_download_error;
+            }
+            if (part.exists() && !part.delete()) {
+                Log.d(TAG, "No se pudo borrar el .part de " + videoId);
+            }
         }
         sId = null;
         final int result = message;
         new Handler(Looper.getMainLooper()).post(() -> MessageHelpers.showMessage(app, result));
     }
 
-    private static void download(Context app, String videoId, File part) throws Failure, IOException {
+    /** Guarda el audio completo en su sitio, lo anota y solo entonces borra el original. */
+    private static void store(Context app, File complete, String videoId, String extension, int itag,
+            String title, String artist, String album) throws IOException {
+        SongIndex.Card card = new SongIndex.Card();
+        card.title = title;
+        card.artist = artist;
+        card.album = album;
+        card.itag = itag;
+        card.size = complete.length();
+        card.date = System.currentTimeMillis();
+        card.uri = SongStorage.save(app, complete, SongNames.folders(artist, album), SongNames.title(title), extension);
+        synchronized (SongIndex.class) {
+            // Sin original: el usuario la quitó mientras se mudaba
+            if (!complete.exists() || !SongIndex.put(app, videoId, card)) {
+                SongStorage.delete(app, card.uri);
+                throw new IOException("sin anotar");
+            }
+            if (!complete.delete()) {
+                Log.d(TAG, "No se pudo borrar el original de " + videoId);
+            }
+        }
+        Log.d(TAG, "Guardada " + videoId + ": " + card.size + " bytes en " + card.uri);
+    }
+
+    /**
+     * Al abrir la app: pasa al sitio nuevo lo que bajó la versión anterior. Sin internet o sin datos de la canción se
+     * queda donde está (y suena igual) hasta la próxima apertura.
+     */
+    static void migrateOld(Context context) {
+        final Context app = context.getApplicationContext();
+        Thread thread = new Thread(() -> {
+            try {
+                SongIndex.preload(app); // así el primer menú no lee disco en el hilo principal
+                synchronized (LOCK) {
+                    File[] files = dir(app).listFiles((d, name) -> OLD_FILE.matcher(name).matches());
+                    if (files == null) {
+                        return;
+                    }
+                    for (File file : files) {
+                        migrate(app, file);
+                    }
+                }
+            } catch (Throwable e) {
+                Log.d(TAG, "Mudanza: " + e.getClass().getSimpleName());
+            }
+        }, "song-migration");
+        thread.setPriority(Thread.MIN_PRIORITY);
+        thread.start();
+    }
+
+    private static void migrate(Context app, File file) {
+        Matcher name = OLD_FILE.matcher(file.getName());
+        if (!name.matches()) {
+            return;
+        }
+        String videoId = name.group(1);
+        SongIndex.Card card = SongIndex.get(app, videoId);
+        if (card != null && SongStorage.size(app, card.uri) == card.size) {
+            file.delete(); // ya está en el sitio nuevo y el original no se había podido borrar
+            return;
+        }
+        if (!isConnected(app) || dir(app).getUsableSpace() < file.length() + CHUNK_BYTES) {
+            return;
+        }
+        SongInfo info = SongInfo.fetch(videoId);
+        if (info == null || info.title == null) {
+            return;
+        }
+        try {
+            store(app, file, videoId, name.group(2), 0, info.title,
+                    info.artist != null ? info.artist : info.byline, info.album);
+        } catch (IOException e) {
+            Log.d(TAG, "No se pudo mudar " + videoId + ": " + e.getClass().getSimpleName());
+        }
+    }
+
+    @Nullable
+    private static File oldFile(Context context, String videoId) {
+        File file = new File(dir(context), videoId + ".webm");
+        if (file.isFile()) {
+            return file;
+        }
+        file = new File(dir(context), videoId + ".m4a");
+        return file.isFile() ? file : null;
+    }
+
+    private static Source download(Context app, String videoId, File part) throws Failure, IOException {
         long startMs = SystemClock.elapsedRealtime();
         if (!isConnected(app)) {
             throw new Failure(R.string.mobile_download_no_network, "sin conexión");
         }
-        deleteLeftovers(app); // .part que dejó una app cerrada a media descarga
+        deleteLeftovers(app); // .part y copias que dejó una app cerrada a media descarga
+        SongStorage.deletePending(app);
         Source source = fetch(videoId, 0);
         final long total = probe(source);
         Log.d(TAG, "Cliente " + CLIENT.name() + ", itag " + source.itag + ", total " + total + " bytes");
-        if (dir(app).getUsableSpace() < total + CHUNK_BYTES) {
+        // Durante un momento hay dos copias: la privada y la de Música
+        if (dir(app).getUsableSpace() < 2 * total + CHUNK_BYTES) {
             throw new Failure(R.string.mobile_download_no_space, "sin espacio");
         }
-        File target = new File(dir(app), videoId + source.extension);
-
         try (OutputStream out = new FileOutputStream(part)) {
             byte[] buffer = new byte[32 * 1024];
             boolean renewed = false;
@@ -209,11 +330,12 @@ final class SongDownloads {
             }
         }
 
-        if (part.length() != total || !part.renameTo(target)) {
+        if (part.length() != total) {
             throw new Failure(R.string.mobile_download_error, "archivo " + part.length() + " de " + total);
         }
-        Log.d(TAG, "Completa " + videoId + ": " + target.length() + " de " + total + " bytes en "
+        Log.d(TAG, "Completa " + videoId + ": " + part.length() + " de " + total + " bytes en "
                 + (SystemClock.elapsedRealtime() - startMs) + " ms");
+        return source;
     }
 
     /** Pide los datos del video y elige la pista de audio. Con itag distinto de 0 solo vale esa misma. */
@@ -330,7 +452,6 @@ final class SongDownloads {
     }
 
     private static File dir(Context context) {
-        File dir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC);
-        return dir != null ? dir : context.getFilesDir();
+        return SongStorage.privateDir(context);
     }
 }

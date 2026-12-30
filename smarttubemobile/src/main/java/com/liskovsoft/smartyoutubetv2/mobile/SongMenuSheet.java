@@ -171,7 +171,7 @@ final class SongMenuSheet {
         } else if (!mVideo.isLive) {
             rows.addView(MusicSheet.row(c, R.drawable.ic_download, c.getString(R.string.mobile_download), () -> {
                 mSheet.dismiss();
-                SongDownloads.start(c, id);
+                SongDownloads.start(c, mVideo);
             }));
         }
     }

@@ -68,6 +68,10 @@ public class MobileApplication extends Application implements Configuration.Prov
         // Sin ChannelView (pantalla de TV): los canales se abren como lista de videos
         ChannelPresenter.setHandler(ChannelOpener.HANDLER);
         deleteLegacyUpdateApk();
+        // El proceso auxiliar que reinicia la app también pasa por aquí: dos mudanzas a la vez duplicarían canciones
+        if (!com.jakewharton.processphoenix.ProcessPhoenix.isPhoenixProcess(this)) {
+            SongDownloads.migrateOld(this); // en otro hilo
+        }
     }
 
     /**
