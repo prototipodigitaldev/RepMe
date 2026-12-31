@@ -1444,17 +1444,12 @@ public class BrowseFragment extends Fragment implements BrowseView {
         final String key = userList ? listKey(video) : null;
         if (key == null && isMusic()) {
             // Tarjetas del inicio de Música: hoja nueva en español en vez del menú viejo de SmartTube
-            if (video.videoId != null) {
-                SongMenuSheet.show(requireActivity(), video, null);
+            // Lista, álbum o mix: su hoja de acciones (un mix trae videoId, por eso va antes que la canción)
+            if (ListActions.show(requireActivity(), video)) {
                 return;
             }
-            final String id = listKey(video);
-            if (id != null && !TextUtils.isEmpty(video.playlistId)) {
-                final Context c = requireContext();
-                new ListMenuSheet()
-                        .add(R.drawable.ic_share, getString(R.string.mobile_menu_share), () -> Utils.displaySharePlaylistDialog(c, id))
-                        .show(c, video.getTitle() != null ? video.getTitle().toString() : "",
-                                video.getSecondTitle(), video.getCardImageUrl());
+            if (video.videoId != null) {
+                SongMenuSheet.show(requireActivity(), video, null);
                 return;
             }
         }
@@ -1503,12 +1498,13 @@ public class BrowseFragment extends Fragment implements BrowseView {
         notifyVideos();
     }
 
-    /** Hoja de una lista de «Tus listas» (toque largo / ⋯): marcar en Música, compartir, cambiar nombre y eliminar. */
+    /** Hoja de una lista de «Tus listas» (toque largo / ⋯): sus acciones, marcar en Música, compartir, nombre y eliminar. */
     private void showListSheet(Video video, String key, MusicLists marks) {
         final Context c = requireContext();
         final String title = video.getTitle() != null ? video.getTitle().toString() : "";
-        new ListMenuSheet()
-                .add(R.drawable.ic_headphones, getString(marks.isInMusic(key) ? R.string.mobile_music_unmark : R.string.mobile_music_mark),
+        ListMenuSheet menu = new ListMenuSheet();
+        ListActions.addRows(menu, requireActivity(), video, key);
+        menu.add(R.drawable.ic_headphones, getString(marks.isInMusic(key) ? R.string.mobile_music_unmark : R.string.mobile_music_mark),
                         () -> {
                             if (isAdded()) {
                                 toggleMusicMark(key, marks);

@@ -1,11 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.mobile;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
-import android.content.pm.PackageManager;
 import android.content.res.Configuration;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.TextUtils;
@@ -23,7 +20,6 @@ import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
-import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerConstants;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
@@ -395,17 +391,7 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
             return;
         }
         final Context app = requireContext().getApplicationContext();
-        SongQueue.Status status = SongQueue.status(app);
-        if (status != null && status.listId.equals(mListPlaylistId)) {
-            if (status.preparing) {
-                // Todavía no hay nada que pausar
-            } else if (status.paused) {
-                menu.add(R.drawable.ic_mini_play, getString(R.string.mobile_queue_resume), () -> SongQueue.resumeFromUi(app));
-            } else {
-                menu.add(R.drawable.ic_mini_pause, getString(R.string.mobile_queue_pause), SongQueue::pause);
-            }
-            menu.add(R.drawable.ic_close, getString(R.string.mobile_queue_stop), () -> SongQueue.stop(app));
-        } else if (canDownloadList()) {
+        if (!ListActions.addQueueRows(menu, app, mListPlaylistId) && canDownloadList()) {
             if (allDownloaded) {
                 menu.add(R.drawable.ic_download_done, getString(R.string.mobile_queue_complete), () -> { });
             } else {
@@ -418,44 +404,9 @@ public class ChannelUploadsFragment extends Fragment implements ChannelUploadsVi
         if (!canDownloadList() || mTitleView == null) {
             return;
         }
-        final Context context = requireContext();
-        SongQueue.Status status = SongQueue.status(context);
-        if (status != null) {
-            MessageHelpers.showMessage(context.getApplicationContext(),
-                    status.paused ? R.string.mobile_queue_busy_paused : R.string.mobile_queue_busy, status.title);
-            return;
-        }
-        if (!SongDownloads.isConnected(context)) {
-            MessageHelpers.showMessage(context.getApplicationContext(), R.string.mobile_download_no_network);
-            return;
-        }
         // Copia de lo que hay ahora: el diálogo o la carga pueden durar más que la pantalla
-        final String id = mListPlaylistId;
-        final String title = mTitleView.getText().toString();
-        final List<Video> videos = new ArrayList<>(mVideos);
-        final MediaGroup last = mLastMediaGroup;
-        if (!DataSaver.isMetered(context)) {
-            startDownload(id, title, videos, last, false);
-            return;
-        }
-        new AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(R.string.mobile_queue_metered_title)
-                .setMessage(R.string.mobile_queue_metered_message)
-                .setPositiveButton(R.string.mobile_queue_metered_ok, (d, w) -> startDownload(id, title, videos, last, true))
-                .setNegativeButton(R.string.mobile_menu_cancel, null)
-                .show();
-    }
-
-    private void startDownload(String id, String title, List<Video> videos, MediaGroup last, boolean metered) {
-        if (getContext() == null) {
-            return;
-        }
-        SongQueue.start(getContext(), id, title, videos, last, metered);
-        // Android 13+: sin el permiso no se ve el avance, pero la descarga funciona igual
-        if (Build.VERSION.SDK_INT >= 33
-                && requireContext().checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 2);
-        }
+        ListActions.confirmDownload(requireActivity(), mListPlaylistId, mTitleView.getText().toString(),
+                new ArrayList<>(mVideos), mLastMediaGroup);
     }
 
     private void renameList() {

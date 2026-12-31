@@ -82,7 +82,7 @@ final class SongQueue {
         }
     }
 
-    private static final class Batch {
+    static final class Batch {
         String id;
         String title;
         final List<Song> songs = new ArrayList<>();
@@ -283,7 +283,7 @@ final class SongQueue {
      * avisa como un error sin causa. Pero avisa igual un error HTTP o de conexión: por eso se pide dos veces.
      */
     @Nullable
-    private static MediaGroup nextPage(Context app, Batch batch, MediaGroup group) {
+    static MediaGroup nextPage(Context app, @Nullable Batch batch, MediaGroup group) {
         MediaGroup next = requestPage(group);
         if (next != null) {
             return next;
@@ -297,7 +297,7 @@ final class SongQueue {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
-        if (!isPreparing(batch)) {
+        if (batch != null && !isPreparing(batch)) {
             return null;
         }
         next = requestPage(group);

@@ -98,6 +98,12 @@
     <string name="mobile_menu_not_interested">Not interested</string>
     <string name="mobile_menu_not_interested_done">Removed from your recommendations</string>
     <string name="mobile_menu_added_next">Added to Up next</string>
+    <string name="mobile_list_save_to_library">Save to your playlists</string>
+    <string name="mobile_list_saved">Saved to your playlists</string>
+    <plurals name="mobile_menu_added_next_count">
+        <item quantity="one">%1$d song added to Up next</item>
+        <item quantity="other">%1$d songs added to Up next</item>
+    </plurals>
     <string name="mobile_menu_cancel">Cancel</string>
     <string name="mobile_menu_done">Done</string>
     <string name="mobile_menu_save_in">Save to</string>

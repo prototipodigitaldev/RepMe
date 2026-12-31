@@ -140,6 +140,12 @@
     <string name="mobile_menu_not_interested">No me interesa</string>
     <string name="mobile_menu_not_interested_done">Se excluyó de tus gustos</string>
     <string name="mobile_menu_added_next">Agregada a Siguientes</string>
+    <string name="mobile_list_save_to_library">Guardar en tus listas</string>
+    <string name="mobile_list_saved">Guardada en tus listas</string>
+    <plurals name="mobile_menu_added_next_count">
+        <item quantity="one">Se agregó %1$d canción a Siguientes</item>
+        <item quantity="other">Se agregaron %1$d canciones a Siguientes</item>
+    </plurals>
     <string name="mobile_menu_cancel">Cancelar</string>
     <string name="mobile_menu_done">Listo</string>
     <string name="mobile_menu_save_in">Guardar en</string>

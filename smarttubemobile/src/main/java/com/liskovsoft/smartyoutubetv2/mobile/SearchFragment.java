@@ -484,7 +484,10 @@ public class SearchFragment extends Fragment implements SearchView {
 
             @Override
             public void onLongClick(Video video) {
-                // Canciones: hoja de opciones de Música; listas y artistas siguen con el menú de siempre
+                // Listas y álbumes: su hoja de acciones; canciones: la suya; artistas siguen con el menú de siempre
+                if (ListActions.show(requireActivity(), video)) {
+                    return;
+                }
                 if (video.videoId != null) {
                     SongMenuSheet.show(requireActivity(), video, null);
                 } else {
