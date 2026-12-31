@@ -24,7 +24,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.net.UnknownHostException;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -33,7 +37,7 @@ import io.reactivex.schedulers.Schedulers;
 /**
  * Canciones guardadas en el teléfono: solo el audio. Baja a <videoId>.part en la carpeta privada y, ya completo, pasa
  * a Música/RepMe (SongStorage) y queda anotado en el índice (SongIndex). Sin permisos.
- * Una descarga a la vez, sin cola, servicio ni notificación.
+ * Una descarga a la vez: la suelta (start) y la de listas (SongQueue) se reservan el turno en GATE.
  */
 final class SongDownloads {
     private static final String TAG = "SongDownloads";
@@ -46,19 +50,39 @@ final class SongDownloads {
     private static final Pattern OLD_FILE = Pattern.compile("([A-Za-z0-9_-]+)(\\.webm|\\.m4a)");
     private static final Object LOCK = new Object(); // la descarga y la mudanza no se cruzan
 
+    /** Turno de descarga; quien espera (la lista) despierta con notifyAll. */
+    private static final Object GATE = new Object();
+
     private static volatile String sId; // canción que se está bajando (null: ninguna)
     private static volatile int sPercent;
+    private static long sLastEnd; // elapsedRealtime en que terminó la última descarga (0: ninguna); solo bajo GATE
 
     private SongDownloads() {
     }
 
-    /** Fallo con un aviso propio para el usuario. */
-    private static final class Failure extends Exception {
+    /** Cómo terminó una descarga, con el aviso que le toca. */
+    enum Result {
+        DONE(R.string.mobile_download_done),
+        BLOCKED(R.string.mobile_download_refused), // YouTube está frenando: insistir lo empeora
+        UNAVAILABLE(R.string.mobile_download_refused), // solo este video no se puede
+        NO_NETWORK(R.string.mobile_download_no_network),
+        NO_SPACE(R.string.mobile_download_no_space),
+        ERROR(R.string.mobile_download_error);
+
         final int messageRes;
 
-        Failure(int messageRes, String detail) {
-            super(detail);
+        Result(int messageRes) {
             this.messageRes = messageRes;
+        }
+    }
+
+    /** Fallo ya clasificado. */
+    private static final class Failure extends Exception {
+        final Result result;
+
+        Failure(Result result, String detail) {
+            super(detail);
+            this.result = result;
         }
     }
 
@@ -137,26 +161,91 @@ final class SongDownloads {
         if (!isValidId(videoId) || videoId.equals(sId)) {
             return;
         }
-        if (sId != null) {
-            MessageHelpers.showMessage(app, R.string.mobile_download_busy);
-            return;
-        }
         // Lo que muestra la app, por si YouTube Music no da los datos
         final String artist = SongRow.songSubtitle(video);
+        final String title = shownTitle(context, video);
+        synchronized (GATE) {
+            if (sId != null) {
+                MessageHelpers.showMessage(app, R.string.mobile_download_busy);
+                return;
+            }
+            take(videoId);
+        }
+        MessageHelpers.showMessage(app, R.string.mobile_download_started);
+        Schedulers.io().scheduleDirect(() -> {
+            final Result result = downloadReserved(app, videoId, title, artist);
+            new Handler(Looper.getMainLooper()).post(() -> MessageHelpers.showMessage(app, result.messageRes));
+        });
+    }
+
+    /** El título que muestra la app, sin la marca de video. */
+    static String shownTitle(Context context, Video video) {
         CharSequence full = SongRow.songTitleFull(context, video);
         String mark = " · " + context.getString(R.string.mobile_song_video_mark);
         String shown = full != null ? full.toString() : null;
-        final String title = shown != null && shown.endsWith(mark)
-                ? shown.substring(0, shown.length() - mark.length()) : shown;
-        sId = videoId;
-        sPercent = 0;
-        MessageHelpers.showMessage(app, R.string.mobile_download_started);
-        Schedulers.io().scheduleDirect(() -> run(app, videoId, title, artist));
+        return shown != null && shown.endsWith(mark) ? shown.substring(0, shown.length() - mark.length()) : shown;
     }
 
-    private static void run(Context app, String videoId, String title, String artist) {
+    private static void take(String videoId) {
+        sId = videoId;
+        sPercent = 0;
+    }
+
+    /**
+     * Para la lista: espera a que no haya otra descarga y a que pasen gapMs desde que terminó la última, y toma el
+     * turno. false: cancelled() pidió dejar de esperar (hay que llamar a wake() al cambiar lo que mira).
+     */
+    static boolean reserveSpaced(String videoId, long gapMs, BooleanSupplier cancelled) {
+        synchronized (GATE) {
+            while (!cancelled.getAsBoolean()) {
+                long left = sLastEnd == 0 ? 0 : sLastEnd + gapMs - SystemClock.elapsedRealtime();
+                if (sId == null && left <= 0) {
+                    take(videoId);
+                    return true;
+                }
+                try {
+                    GATE.wait(sId != null ? 0 : left);
+                } catch (InterruptedException e) {
+                    return false;
+                }
+            }
+            return false;
+        }
+    }
+
+    /** Devuelve un turno con el que no se llegó a pedir nada. */
+    static void release() {
+        synchronized (GATE) {
+            sId = null;
+            GATE.notifyAll();
+        }
+    }
+
+    static void wake() {
+        synchronized (GATE) {
+            GATE.notifyAll();
+        }
+    }
+
+    static long lastEnd() {
+        synchronized (GATE) {
+            return sLastEnd;
+        }
+    }
+
+    /** La hora de la última descarga que se anotó antes de cerrarse la app (es desde el arranque del teléfono). */
+    static void restoreLastEnd(long time) {
+        synchronized (GATE) {
+            if (time > sLastEnd && time <= SystemClock.elapsedRealtime()) {
+                sLastEnd = time;
+            }
+        }
+    }
+
+    /** Baja y guarda una canción con el turno ya tomado, y lo suelta. Bloquea: nunca desde el hilo principal. */
+    static Result downloadReserved(Context app, String videoId, String title, String artist) {
         File part = new File(dir(app), videoId + PART);
-        int message;
+        Result result;
         synchronized (LOCK) {
             try {
                 Source source = download(app, videoId, part);
@@ -165,24 +254,26 @@ final class SongDownloads {
                         info != null && info.title != null ? info.title : title,
                         info != null && info.artist != null ? info.artist : artist,
                         info != null ? info.album : null);
-                message = R.string.mobile_download_done;
+                result = Result.DONE;
             } catch (Failure e) {
                 Log.d(TAG, "Falló " + videoId + ": " + e.getMessage());
-                message = e.messageRes;
+                result = e.result;
             } catch (Throwable e) {
                 // Solo el tipo: el mensaje de una excepción de red puede traer la URL
                 Log.d(TAG, "Falló " + videoId + ": " + e.getClass().getSimpleName());
-                message = !isConnected(app) ? R.string.mobile_download_no_network
-                        : dir(app).getUsableSpace() < CHUNK_BYTES ? R.string.mobile_download_no_space
-                        : R.string.mobile_download_error;
+                result = isNetworkError(e) || !isConnected(app) ? Result.NO_NETWORK
+                        : dir(app).getUsableSpace() < CHUNK_BYTES ? Result.NO_SPACE
+                        : Result.ERROR;
             }
             if (part.exists() && !part.delete()) {
                 Log.d(TAG, "No se pudo borrar el .part de " + videoId);
             }
         }
-        sId = null;
-        final int result = message;
-        new Handler(Looper.getMainLooper()).post(() -> MessageHelpers.showMessage(app, result));
+        synchronized (GATE) {
+            sLastEnd = SystemClock.elapsedRealtime();
+            release();
+        }
+        return result;
     }
 
     /** Guarda el audio completo en su sitio, lo anota y solo entonces borra el original. */
@@ -218,6 +309,7 @@ final class SongDownloads {
         Thread thread = new Thread(() -> {
             try {
                 SongIndex.preload(app); // así el primer menú no lee disco en el hilo principal
+                SongQueue.preload(app); // la lista a medias aparece en pausa
                 synchronized (LOCK) {
                     File[] files = dir(app).listFiles((d, name) -> OLD_FILE.matcher(name).matches());
                     if (files == null) {
@@ -274,7 +366,7 @@ final class SongDownloads {
     private static Source download(Context app, String videoId, File part) throws Failure, IOException {
         long startMs = SystemClock.elapsedRealtime();
         if (!isConnected(app)) {
-            throw new Failure(R.string.mobile_download_no_network, "sin conexión");
+            throw new Failure(Result.NO_NETWORK, "sin conexión");
         }
         deleteLeftovers(app); // .part y copias que dejó una app cerrada a media descarga
         SongStorage.deletePending(app);
@@ -283,7 +375,7 @@ final class SongDownloads {
         Log.d(TAG, "Cliente " + CLIENT.name() + ", itag " + source.itag + ", total " + total + " bytes");
         // Durante un momento hay dos copias: la privada y la de Música
         if (dir(app).getUsableSpace() < 2 * total + CHUNK_BYTES) {
-            throw new Failure(R.string.mobile_download_no_space, "sin espacio");
+            throw new Failure(Result.NO_SPACE, "sin espacio");
         }
         try (OutputStream out = new FileOutputStream(part)) {
             byte[] buffer = new byte[32 * 1024];
@@ -302,21 +394,21 @@ final class SongDownloads {
                         renewed = true; // una sola vez: la URL pudo vencer a media descarga
                         Source fresh = fetch(videoId, source.itag);
                         if (probe(fresh) != total) {
-                            throw new Failure(R.string.mobile_download_error, "cambió el tamaño al renovar");
+                            throw new Failure(Result.ERROR, "cambió el tamaño al renovar");
                         }
                         source = fresh;
                         continue;
                     }
                     String range = connection.getHeaderField("Content-Range");
                     if (!("bytes " + done + "-" + end + "/" + total).equals(range)) {
-                        throw new Failure(R.string.mobile_download_error, "Content-Range inesperado: " + range);
+                        throw new Failure(Result.ERROR, "Content-Range inesperado: " + range);
                     }
                     try (InputStream in = connection.getInputStream()) {
                         long left = end - done + 1;
                         while (left > 0) {
                             int read = in.read(buffer, 0, (int) Math.min(buffer.length, left));
                             if (read < 0) {
-                                throw new Failure(R.string.mobile_download_error, "trozo cortado");
+                                throw new Failure(Result.ERROR, "trozo cortado");
                             }
                             out.write(buffer, 0, read);
                             left -= read;
@@ -331,7 +423,7 @@ final class SongDownloads {
         }
 
         if (part.length() != total) {
-            throw new Failure(R.string.mobile_download_error, "archivo " + part.length() + " de " + total);
+            throw new Failure(Result.ERROR, "archivo " + part.length() + " de " + total);
         }
         Log.d(TAG, "Completa " + videoId + ": " + part.length() + " de " + total + " bytes en "
                 + (SystemClock.elapsedRealtime() - startMs) + " ms");
@@ -342,15 +434,17 @@ final class SongDownloads {
     private static Source fetch(String videoId, int itag) throws Failure {
         VideoInfo info = VideoInfoService.instance().getVideoInfo(CLIENT, videoId, null);
         if (info == null) {
-            throw new Failure(R.string.mobile_download_error, "sin respuesta de YouTube");
+            throw new Failure(Result.ERROR, "sin respuesta de YouTube");
         }
         // LOGIN_REQUIRED («no eres un bot»), no reproducible o un avance en lugar del video: no se insiste
         if (info.isUnplayable() || info.getAdaptiveFormats() == null || info.getVideoDetails() == null
                 || !videoId.equals(info.getVideoDetails().getVideoId())) {
-            throw new Failure(R.string.mobile_download_refused, "no reproducible: " + info.getPlayabilityStatus());
+            // isAgeRestricted incluye LOGIN_REQUIRED, que es como YouTube frena las descargas
+            throw new Failure(info.isAgeRestricted() ? Result.BLOCKED : Result.UNAVAILABLE,
+                    "no reproducible: " + info.getPlayabilityStatus());
         }
         if (info.isLive()) {
-            throw new Failure(R.string.mobile_download_error, "es un directo");
+            throw new Failure(Result.ERROR, "es un directo");
         }
 
         AdaptiveVideoFormat best = null;
@@ -376,7 +470,7 @@ final class SongDownloads {
             }
         }
         if (best == null) {
-            throw new Failure(R.string.mobile_download_error, "sin pista de audio");
+            throw new Failure(Result.ERROR, "sin pista de audio");
         }
         Source source = new Source();
         source.url = best.getUrl();
@@ -384,7 +478,7 @@ final class SongDownloads {
         try {
             source.length = Long.parseLong(best.getContentLength());
         } catch (NumberFormatException e) { // también si viene null
-            throw new Failure(R.string.mobile_download_error, "sin contentLength");
+            throw new Failure(Result.ERROR, "sin contentLength");
         }
         source.extension = best.getMimeType().startsWith("audio/webm") ? ".webm" : ".m4a";
         return source;
@@ -403,7 +497,7 @@ final class SongDownloads {
             }
             long total = range != null ? parseTotal(range) : 0;
             if (total <= 0) {
-                throw new Failure(R.string.mobile_download_error, "sin tamaño total");
+                throw new Failure(Result.ERROR, "sin tamaño total");
             }
             return total;
         } finally {
@@ -431,10 +525,20 @@ final class SongDownloads {
 
     private static Failure httpFailure(int code) {
         boolean refused = code == 403 || code == 429;
-        return new Failure(refused ? R.string.mobile_download_refused : R.string.mobile_download_error, "HTTP " + code);
+        return new Failure(refused ? Result.BLOCKED : Result.ERROR, "HTTP " + code);
     }
 
-    private static boolean isConnected(Context context) {
+    /** Al cortarse la red, Android tarda un momento en darse por desconectado: la excepción lo dice antes. */
+    private static boolean isNetworkError(Throwable e) {
+        for (; e != null; e = e.getCause()) {
+            if (e instanceof UnknownHostException || e instanceof SocketException || e instanceof SocketTimeoutException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isConnected(Context context) {
         ConnectivityManager cm = (ConnectivityManager) context.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
         NetworkInfo network = cm != null ? cm.getActiveNetworkInfo() : null;
         return network != null && network.isConnected();

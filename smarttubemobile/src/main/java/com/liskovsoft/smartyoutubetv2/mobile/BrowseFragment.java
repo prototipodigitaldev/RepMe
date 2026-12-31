@@ -1640,7 +1640,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
             "primera vez", "listening to", "review", "reseña", "analysis", "analyzing", "análisis",
             "analisis", "podcast", "vlog"
     };
-    private static final long MAX_MUSIC_VIDEO_MS = 20 * 60 * 1000;
+    static final long MAX_MUSIC_VIDEO_MS = 20 * 60 * 1000;
 
     /**
      * Solo en Música: se queda la tarjeta "Song", o cualquier lista/mix/álbum/chart (sin videoId o mix);

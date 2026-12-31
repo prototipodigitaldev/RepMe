@@ -22,6 +22,11 @@ final class DataSaver {
         if (context == null || !MobileSettings.isDataSaverEnabled(context)) {
             return false;
         }
+        return isMetered(context);
+    }
+
+    /** La red actual es de uso medido (datos móviles), esté o no el ahorro encendido. */
+    static boolean isMetered(Context context) {
         ConnectivityManager cm = (ConnectivityManager) context.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
         return cm != null && cm.isActiveNetworkMetered();
     }

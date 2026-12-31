@@ -12,6 +12,8 @@
     <!-- Audio en segundo plano (MobilePlaybackService): servicio en primer plano de tipo reproducción y bloqueos de CPU/Wi-Fi con la pantalla apagada -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Descarga de listas (SongDownloadService): sigue en segundo plano y con la pantalla apagada -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Permisos de arranque y de TV que traen :common; no se usan en el móvil -->
@@ -148,5 +150,11 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="mediaPlayback" />
+        <!-- Descarga de una lista de Música, con su notificación -->
+        <service
+            android:name=".SongDownloadService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>
