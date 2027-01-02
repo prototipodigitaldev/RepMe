@@ -16,6 +16,7 @@ import android.view.ViewOutlineProvider;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -69,6 +70,9 @@ final class SongController {
         void onPrevious();
 
         void onNext();
+
+        /** Tocó el ícono de la lista que se está bajando. */
+        void onOpenDownloads();
 
         /** Video elegido en la hoja: sigue el mismo camino que los recomendados de la lista normal. */
         void onVideoClicked(Video video);
@@ -137,6 +141,10 @@ final class SongController {
     private Player mPlayer;
     private TextView mModeMusic;
     private TextView mModeVideo;
+    // Ícono de la lista que se está bajando, con su aro de avance
+    private View mDownload;
+    private ProgressBar mDownloadRing;
+    private final Runnable mQueueChanged = this::updateDownload;
     private ImageView mCover;
     private ViewGroup mVideoSlot;
     // Video cuya carátula está cargada: la pantalla sigue viva entre videos de la misma sesión de Música
@@ -217,10 +225,34 @@ final class SongController {
         updateInfo();
         updateThumbs();
         updatePlaybackModes();
+        SongQueue.addListener(mQueueChanged);
+        updateDownload();
+    }
+
+    /** Solo con una lista en curso (también en pausa). Cambia con los avisos de SongQueue, sin sondeo. */
+    private void updateDownload() {
+        if (!isShown()) {
+            return;
+        }
+        SongQueue.Status status = SongQueue.status(mActivity);
+        mDownload.setVisibility(status != null ? View.VISIBLE : View.GONE);
+        if (status == null) {
+            return;
+        }
+        int percent = status.preparing ? 0 : status.percent();
+        mDownloadRing.setProgress(percent);
+        mDownload.setContentDescription(status.preparing ? mActivity.getString(R.string.mobile_queue_preparing)
+                : mActivity.getString(R.string.mobile_queue_ring, percent));
+    }
+
+    /** La vista del reproductor se destruye: SongQueue es estático y no debe retener la Activity. */
+    void release() {
+        SongQueue.removeListener(mQueueChanged);
     }
 
     /** Suelta el player (se está liberando): sin player el controlador deja de actualizar la barra. */
     void detachPlayer() {
+        release(); // show() lo vuelve a poner
         mPlayer = null;
         if (mControls != null) {
             mControls.setPlayer(null);
@@ -232,6 +264,7 @@ final class SongController {
             return;
         }
 
+        release();
         closeSheet();
         morphClear();
         mPlayer = null;
@@ -982,6 +1015,9 @@ final class SongController {
         });
 
         mRoot.findViewById(R.id.song_back).setOnClickListener(v -> mHost.onBack());
+        mDownload = mRoot.findViewById(R.id.song_download);
+        mDownloadRing = mRoot.findViewById(R.id.song_download_ring);
+        mDownload.setOnClickListener(v -> mHost.onOpenDownloads());
         mModeMusic = mRoot.findViewById(R.id.mode_music);
         mModeVideo = mRoot.findViewById(R.id.mode_video);
         // El selector se comparte con el reproductor de video (13sp): aquí, en Música, va más grande

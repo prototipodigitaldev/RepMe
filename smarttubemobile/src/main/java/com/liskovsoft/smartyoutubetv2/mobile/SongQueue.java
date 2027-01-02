@@ -108,6 +108,7 @@ final class SongQueue {
         String listId;
         String title;
         String song; // la que está bajando o la que sigue; puede ser null
+        String artist; // de esa misma canción; puede ser null
         boolean isLong; // de esa misma canción
         int total;
         int finished; // ya en el teléfono o fallidas
@@ -118,6 +119,15 @@ final class SongQueue {
 
         int position() {
             return Math.min(finished + 1, total);
+        }
+
+        /** Avance de la lista entera, como en la PC: no dice 100 mientras falte alguna. */
+        int percent() {
+            if (total <= 0) {
+                return 0;
+            }
+            int percent = Math.round(finished * 100f / total);
+            return finished < total ? Math.min(percent, 99) : percent;
         }
 
         /** «Descargando 3 de 14» o «En pausa: motivo». */
@@ -201,6 +211,7 @@ final class SongQueue {
             }
         }
         status.song = song != null ? song.title : null;
+        status.artist = song != null && !TextUtils.isEmpty(song.artist) && !"null".equals(song.artist) ? song.artist : null;
         status.isLong = song != null && song.isLong;
         return status;
     }

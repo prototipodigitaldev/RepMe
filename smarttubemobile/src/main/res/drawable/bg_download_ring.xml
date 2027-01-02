@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aro de la descarga: riel translúcido y avance rojo. El avance empieza a las 3; la vista se gira para que sea arriba -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background">
+        <shape android:innerRadius="23dp" android:shape="ring" android:thickness="3dp" android:useLevel="false">
+            <solid android:color="#40FFFFFF" />
+        </shape>
+    </item>
+    <item android:id="@android:id/progress">
+        <shape android:innerRadius="23dp" android:shape="ring" android:thickness="3dp" android:useLevel="true">
+            <solid android:color="@color/nav_selected" />
+        </shape>
+    </item>
+</layer-list>

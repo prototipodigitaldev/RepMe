@@ -293,6 +293,15 @@ public class MainActivity extends MobileActivity {
         return mPlayerOrigin != null;
     }
 
+    /** Desde el reproductor: abre «Descargas» debajo de su capa; quien llama la baja después. */
+    void openDownloads() {
+        mPlayerOrigin = null; // al bajar no hay que traer otra pantalla encima de Descargas
+        BrowseFragment browse = findBrowse();
+        if (browse != null) {
+            browse.openDownloads();
+        }
+    }
+
     /** Baja la capa sin cerrarla (música sonando). Trae de vuelta la pantalla de origen si la hay. */
     void hidePlayer() {
         PlaybackFragment player = findPlayer();

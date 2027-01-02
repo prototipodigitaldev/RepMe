@@ -530,6 +530,14 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
     }
 
     @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        if (mSong != null) {
+            mSong.release();
+        }
+    }
+
+    @Override
     public void onDestroy() {
         super.onDestroy();
         mDestroyed = true;
@@ -991,6 +999,19 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             hideToMiniBar();
         } else {
             finishReally();
+        }
+    }
+
+    /** Abre «Descargas» debajo de esta capa y baja el reproductor: la música sigue en la barrita. */
+    private void openDownloads() {
+        if (!(getActivity() instanceof MainActivity)) {
+            return;
+        }
+        ((MainActivity) getActivity()).openDownloads();
+        if (isLandscape()) {
+            leaveForChannel(); // como «Ir al artista»: vuelve a vertical y baja sin animación
+        } else {
+            minimize();
         }
     }
 
@@ -2050,6 +2071,11 @@ public class PlaybackFragment extends Fragment implements PlaybackView {
             if (!onNextFromSongList()) {
                 mPlaybackPresenter.onNextClicked();
             }
+        }
+
+        @Override
+        public void onOpenDownloads() {
+            PlaybackFragment.this.openDownloads();
         }
 
         @Override

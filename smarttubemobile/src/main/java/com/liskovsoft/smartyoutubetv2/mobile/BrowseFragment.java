@@ -18,6 +18,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -25,7 +26,11 @@ import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.view.AccessibilityDelegateCompat;
 import androidx.core.view.GravityCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
@@ -202,6 +207,16 @@ public class BrowseFragment extends Fragment implements BrowseView {
     private TextView mYouName;
     private TextView mYouHandle;
     private boolean mYouSelected;
+    // Franja de la lista que se está bajando (solo en Música)
+    private View mStrip;
+    private TextView mStripArtist;
+    private TextView mStripTitle;
+    private ImageButton mStripPause;
+    private ProgressBar mStripBar;
+    private TextView mStripState;
+    private TextView mStripPercent;
+    private boolean mStripPaused;
+    private final Runnable mQueueChanged = this::updateDownloadStrip;
     private TextView mErrorMessage;
     private Button mErrorAction;
     private DrawerAdapter mDrawerAdapter;
@@ -255,6 +270,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
         mYouView = root.findViewById(R.id.you_view);
         mYouAccountView = root.findViewById(R.id.you_account_view);
         mTopBar = root.findViewById(R.id.top_bar);
+        createDownloadStrip(root);
         mUploadsFrame = root.findViewById(R.id.uploads_frame);
         mSearchFrame = root.findViewById(R.id.search_frame);
         mUpdateFrame = root.findViewById(R.id.update_frame);
@@ -510,6 +526,14 @@ public class BrowseFragment extends Fragment implements BrowseView {
         mYouView = null;
         mYouAccountView = null;
         mTopBar = null;
+        SongQueue.removeListener(mQueueChanged);
+        mStrip = null;
+        mStripArtist = null;
+        mStripTitle = null;
+        mStripPause = null;
+        mStripBar = null;
+        mStripState = null;
+        mStripPercent = null;
         mYouAvatar = null;
         mYouViewChannel = null;
         if (mYouLiked != null) mYouLiked.dispose();
@@ -694,6 +718,80 @@ public class BrowseFragment extends Fragment implements BrowseView {
             mTopBar.setVisibility(mUploadsShown || mSearchShown || mDownloadsShown || (mYouSelected && mAccount != null)
                     ? View.GONE : View.VISIBLE);
         }
+        updateDownloadStrip(); // las mismas capas la esconden
+    }
+
+    // ---- Franja de la descarga en curso ----
+
+    private void createDownloadStrip(View root) {
+        mStrip = root.findViewById(R.id.download_strip);
+        mStripArtist = mStrip.findViewById(R.id.strip_artist);
+        mStripTitle = mStrip.findViewById(R.id.strip_title);
+        mStripPause = mStrip.findViewById(R.id.strip_pause);
+        mStripBar = mStrip.findViewById(R.id.strip_bar);
+        mStripState = mStrip.findViewById(R.id.strip_state);
+        mStripPercent = mStrip.findViewById(R.id.strip_percent);
+        mStrip.setOnClickListener(v -> openDownloads());
+        ViewCompat.setAccessibilityDelegate(mStrip, new AccessibilityDelegateCompat() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfoCompat info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(Button.class.getName()); // TalkBack la anuncia como botón
+            }
+        });
+        mStripPause.setOnClickListener(v -> {
+            if (mStripPaused) {
+                SongQueue.resumeFromUi(v.getContext());
+            } else {
+                SongQueue.pause();
+            }
+        });
+        mStrip.findViewById(R.id.strip_stop).setOnClickListener(v -> SongQueue.stop(v.getContext()));
+        SongQueue.addListener(mQueueChanged);
+        updateDownloadStrip();
+    }
+
+    /** Solo con una lista en curso y viendo la pantalla de Música; el estado se consulta solo entonces. */
+    private void updateDownloadStrip() {
+        if (mStrip == null) {
+            return;
+        }
+        boolean music = isMusic() && !mYouSelected && !mUploadsShown && !mSearchShown && !mDownloadsShown && !mUpdateShown;
+        SongQueue.Status status = music ? SongQueue.status(mStrip.getContext()) : null;
+        if (status == null) {
+            mStrip.setVisibility(View.GONE);
+            return;
+        }
+        Context context = mStrip.getContext();
+        String title = status.song != null ? status.song + " - " + status.title : status.title;
+        setTextIfChanged(mStripArtist, status.artist);
+        mStripArtist.setVisibility(status.artist != null ? View.VISIBLE : View.GONE);
+        setTextIfChanged(mStripTitle, title);
+        int counted = status.preparing ? View.GONE : View.VISIBLE;
+        mStripBar.setVisibility(counted);
+        mStripPause.setVisibility(counted);
+        int percent = status.percent();
+        mStripBar.setProgress(percent);
+        String state = status.preparing || !status.paused ? null
+                : status.busy ? context.getString(R.string.mobile_queue_pausing) : status.line(context);
+        setTextIfChanged(mStripState, state);
+        String amount = status.preparing ? context.getString(R.string.mobile_queue_preparing)
+                : context.getString(R.string.mobile_queue_percent, percent);
+        setTextIfChanged(mStripPercent, amount);
+        mStripPaused = status.paused;
+        mStripPause.setImageResource(status.paused ? R.drawable.ic_mini_play : R.drawable.ic_mini_pause);
+        mStripPause.setContentDescription(context.getString(status.paused
+                ? R.string.mobile_queue_resume : R.string.mobile_queue_pause));
+        mStrip.setContentDescription(context.getString(R.string.mobile_queue_strip, title,
+                state != null ? state + ", " + amount : amount));
+        mStrip.setVisibility(View.VISIBLE);
+    }
+
+    /** setText repite el diseño aunque el texto no cambie. */
+    private static void setTextIfChanged(TextView view, @Nullable String text) {
+        if (!TextUtils.equals(view.getText(), text)) {
+            view.setText(text);
+        }
     }
 
     // ---- Pantalla de actualización (capa hija) ----
@@ -758,8 +856,8 @@ public class BrowseFragment extends Fragment implements BrowseView {
         return mDownloadsShown;
     }
 
-    /** Desde la fila del menú lateral: cierra el menú y la abre (si ya estaba, vuelve a su primer nivel). */
-    private void openDownloads() {
+    /** Desde el menú lateral, la franja o el reproductor: cierra el menú y la abre (si ya estaba, vuelve a su primer nivel). */
+    void openDownloads() {
         if (mDrawer != null) {
             mDrawer.closeDrawer(GravityCompat.START);
         }
@@ -1662,6 +1760,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
         }
         hideError(); // el error era de la pestaña anterior
         updateBarSelection();
+        updateDownloadStrip();
 
         if (mDrawerAdapter != null) {
             mDrawerAdapter.notifyDataSetChanged(); // pocas filas: más simple que rastrear la anterior

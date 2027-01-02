@@ -331,6 +331,8 @@
     <string name="mobile_queue_action_pause">Pausar</string>
     <string name="mobile_queue_action_resume">Reanudar</string>
     <string name="mobile_queue_action_stop">Detener</string>
+    <string name="mobile_queue_strip">Descarga en curso: %1$s, %2$s. Abrir Descargas</string>
+    <string name="mobile_queue_ring">Descarga de la lista: %1$d%%. Abrir Descargas</string>
     <string name="mobile_downloads">Descargas</string>
     <plurals name="mobile_downloads_count">
         <item quantity="one">%1$d de %2$d canción</item>

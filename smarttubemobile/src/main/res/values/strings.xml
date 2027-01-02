@@ -329,6 +329,9 @@
     <string name="mobile_queue_action_pause">Pause</string>
     <string name="mobile_queue_action_resume">Resume</string>
     <string name="mobile_queue_action_stop">Stop</string>
+    <string name="mobile_queue_strip">Download in progress: %1$s, %2$s. Open Downloads</string>
+    <string name="mobile_queue_ring">List download: %1$d%%. Open Downloads</string>
+    <string name="mobile_queue_percent" translatable="false">%1$d%%</string>
     <string name="mobile_downloads">Downloads</string>
     <plurals name="mobile_downloads_count">
         <item quantity="one">%1$d of %2$d song</item>

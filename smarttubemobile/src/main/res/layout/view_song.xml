@@ -40,6 +40,35 @@
                 android:layout_gravity="center"
                 android:layout_marginTop="0dp"
                 android:visibility="visible" />
+
+            <!-- Lista que se está bajando: el aro se llena desde arriba; tocarlo abre Descargas -->
+            <FrameLayout
+                android:id="@+id/song_download"
+                android:layout_width="@dimen/music_player_back"
+                android:layout_height="@dimen/music_player_back"
+                android:layout_gravity="end|center_vertical"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:visibility="gone">
+
+                <ProgressBar
+                    android:id="@+id/song_download_ring"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no"
+                    android:max="100"
+                    android:progressDrawable="@drawable/bg_download_ring"
+                    android:rotation="-90" />
+
+                <ImageView
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_download" />
+            </FrameLayout>
         </FrameLayout>
 
         <LinearLayout
