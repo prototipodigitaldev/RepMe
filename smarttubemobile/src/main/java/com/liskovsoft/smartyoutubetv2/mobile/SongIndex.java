@@ -13,6 +13,9 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Índice de canciones guardadas (videoId → ficha) en un JSON de la carpeta interna. Se lee una vez y queda en
@@ -31,23 +34,59 @@ final class SongIndex {
         String uri; // content:// (MediaStore) o file:// (Android 9 o anterior)
         String title;
         String artist;
-        String album; // puede ser null
+        String album; // el disco de verdad; puede ser null
+        String clip; // el videoclip de la lista del álbum en cuyo lugar se bajó esta, del disco; casi siempre null
+        String folder; // sin disco: la lista de la que se bajó o «Sencillos». Null en videoclips y fichas viejas
         long size;
+        boolean video; // es el audio de un videoclip; false también en las fichas viejas
         int itag; // 0: no se sabe (venía del formato anterior)
         long date;
     }
 
     @Nullable
     static synchronized Card get(Context context, String videoId) {
-        JSONObject json = load(context).optJSONObject(videoId);
-        if (json == null) {
-            return null;
+        JSONObject cards = load(context);
+        JSONObject json = cards.optJSONObject(key(cards, videoId));
+        return json != null ? card(json) : null;
+    }
+
+    /** Bajo qué id quedó: el propio o, para un videoclip cambiado por la versión del disco, el de esa. */
+    private static String key(JSONObject cards, String videoId) {
+        if (!cards.has(videoId)) {
+            for (Iterator<String> ids = cards.keys(); ids.hasNext(); ) {
+                String id = ids.next();
+                JSONObject json = cards.optJSONObject(id);
+                if (json != null && videoId.equals(json.optString("clip"))) {
+                    return id;
+                }
+            }
         }
+        return videoId;
+    }
+
+    /** Copia de todas las fichas (videoId → ficha). Solo lee la memoria: no comprueba que los archivos sigan. */
+    static synchronized Map<String, Card> all(Context context) {
+        JSONObject cards = load(context);
+        Map<String, Card> result = new LinkedHashMap<>(cards.length());
+        for (Iterator<String> ids = cards.keys(); ids.hasNext(); ) {
+            String videoId = ids.next();
+            JSONObject json = cards.optJSONObject(videoId);
+            if (json != null) {
+                result.put(videoId, card(json));
+            }
+        }
+        return result;
+    }
+
+    private static Card card(JSONObject json) {
         Card card = new Card();
         card.uri = json.optString("uri");
         card.title = json.optString("title");
         card.artist = json.optString("artist");
         card.album = json.has("album") ? json.optString("album") : null;
+        card.folder = json.has("folder") ? json.optString("folder") : null;
+        card.clip = json.has("clip") ? json.optString("clip") : null;
+        card.video = json.optBoolean("video");
         card.size = json.optLong("size");
         card.itag = json.optInt("itag");
         card.date = json.optLong("date");
@@ -64,6 +103,9 @@ final class SongIndex {
                     .put("title", card.title)
                     .put("artist", card.artist)
                     .put("album", card.album) // con null no se guarda la clave
+                    .put("folder", card.folder)
+                    .put("clip", card.clip)
+                    .put("video", card.video ? Boolean.TRUE : null)
                     .put("size", card.size)
                     .put("itag", card.itag)
                     .put("date", card.date));
@@ -78,7 +120,8 @@ final class SongIndex {
     }
 
     static synchronized void remove(Context context, String videoId) {
-        load(context).remove(videoId);
+        JSONObject cards = load(context);
+        cards.remove(key(cards, videoId));
         write(context);
     }
 

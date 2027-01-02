@@ -59,6 +59,7 @@ public class MiniPlayerView extends FrameLayout {
     private static final List<MiniPlayerView> sActive = new ArrayList<>();
     // El reproductor grande está abierto encima: el título no debe animar por debajo
     private static boolean sCovered;
+    private static Runnable sCoverListener; // Descargas: tapada, deja de consultar el avance
 
     /** Lo llama PlaybackFragment al terminar de abrirse (true) y al empezar a bajar o cerrarse (false); no por cuadro. */
     static void setCovered(boolean covered) {
@@ -69,6 +70,17 @@ public class MiniPlayerView extends FrameLayout {
         for (MiniPlayerView view : sActive) {
             view.mTitle.setSuspended(covered);
         }
+        if (sCoverListener != null) {
+            sCoverListener.run();
+        }
+    }
+
+    static boolean isCovered() {
+        return sCovered;
+    }
+
+    static void setCoverListener(Runnable listener) {
+        sCoverListener = listener;
     }
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());

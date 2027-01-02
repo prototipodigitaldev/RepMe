@@ -331,6 +331,15 @@
                 android:elevation="30dp"
                 android:visibility="gone" />
 
+            <!-- Descargas (DownloadsFragment): como la lista de abajo, tapa el contenido y deja las barras. Por encima
+                 de you_view (24dp) y debajo de uploads_frame: «Ir al artista» abre una lista encima -->
+            <FrameLayout
+                android:id="@+id/downloads_frame"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:elevation="31dp"
+                android:visibility="gone" />
+
             <!-- Lista de playlist/canal (ChannelUploadsFragment): tapa el contenido pero no la barra inferior ni la barrita.
                  Elevation por encima de you_view / you_account_view (24dp) -->
             <FrameLayout

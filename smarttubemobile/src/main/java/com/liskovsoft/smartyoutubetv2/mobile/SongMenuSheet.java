@@ -55,6 +55,8 @@ final class SongMenuSheet {
         Runnable onRemovedFromList;
         /** Abierta desde la hoja Siguientes del reproductor: ahí «Ir a Siguientes» sobra. */
         boolean inPlayerQueue;
+        /** Se quitó la descarga desde esta hoja: la pantalla «Descargas» se vuelve a armar. */
+        Runnable onDownloadRemoved;
     }
 
     private final Context mContext;
@@ -164,6 +166,9 @@ final class SongMenuSheet {
             rows.addView(MusicSheet.row(c, R.drawable.ic_download_done, c.getString(R.string.mobile_download_remove), () -> {
                 mSheet.dismiss();
                 SongDownloads.remove(c, id);
+                if (mOptions.onDownloadRemoved != null) {
+                    mOptions.onDownloadRemoved.run();
+                }
             }));
         } else if (SongDownloads.isDownloading(id)) {
             rows.addView(MusicSheet.row(c, R.drawable.ic_download,

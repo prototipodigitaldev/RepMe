@@ -175,7 +175,7 @@ public class SongDownloadService extends Service {
             return;
         }
         SongQueue.Status status = SongQueue.status(this);
-        String shown = status == null ? "" : status.listId + status.finished + status.paused + status.song;
+        String shown = status == null ? "" : status.listId + status.finished + '/' + status.total + status.paused + status.song;
         if (shown.equals(mShown)) {
             return;
         }

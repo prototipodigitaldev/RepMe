@@ -36,7 +36,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:textColor="#AAAAAA"
-        android:textSize="14sp" />
+        android:textSize="18sp" />
 
     <!-- Solo mientras esta lista se descarga o está en pausa -->
     <TextView

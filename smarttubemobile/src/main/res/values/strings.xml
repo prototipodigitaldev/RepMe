@@ -329,4 +329,18 @@
     <string name="mobile_queue_action_pause">Pause</string>
     <string name="mobile_queue_action_resume">Resume</string>
     <string name="mobile_queue_action_stop">Stop</string>
+    <string name="mobile_downloads">Downloads</string>
+    <plurals name="mobile_downloads_count">
+        <item quantity="one">%1$d of %2$d song</item>
+        <item quantity="other">%1$d of %2$d songs</item>
+    </plurals>
+    <string name="mobile_downloads_show_pending">See the %1$d remaining</string>
+    <string name="mobile_downloads_show_less">See less</string>
+    <string name="mobile_downloads_skip">Don\'t download %1$s</string>
+    <string name="mobile_downloads_empty">You haven\'t downloaded any songs yet</string>
+    <string name="mobile_downloads_unknown_artist">Unknown artist</string>
+    <string name="mobile_downloads_in_progress">Downloading</string>
+    <string name="mobile_downloads_tab_artists">Artists</string>
+    <string name="mobile_downloads_tab_lists">Playlists</string>
+    <string name="mobile_downloads_no_lists">The playlists you download show up here</string>
 </resources>

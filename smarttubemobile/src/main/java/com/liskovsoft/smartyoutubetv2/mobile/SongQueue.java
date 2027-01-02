@@ -68,7 +68,7 @@ final class SongQueue {
         }
     }
 
-    private static final class Song {
+    static final class Song {
         final String id;
         final String title;
         final String artist;
@@ -85,7 +85,8 @@ final class SongQueue {
     static final class Batch {
         String id;
         String title;
-        final List<Song> songs = new ArrayList<>();
+        // La ✕ quita mientras el hilo la recorre sin cerrojo
+        final List<Song> songs = new CopyOnWriteArrayList<>();
         final Set<String> failed = new LinkedHashSet<>();
         final Set<String> done = new HashSet<>(); // solo en memoria: lo que ya está en el teléfono
         int got; // bajadas por esta lista
@@ -99,6 +100,7 @@ final class SongQueue {
         boolean acceptMetered;
         int fails;
         Song current;
+        boolean skipped; // el usuario quitó alguna con la ✕
     }
 
     /** Foto del estado para la pantalla y la notificación. */
@@ -132,6 +134,14 @@ final class SongQueue {
         }
     }
 
+    /** Lo que está en curso, para la pantalla Descargas. Aparte de Status para no encarecer la notificación. */
+    static final class Queue {
+        Status status;
+        String artist; // solo si todas son del mismo; si no, null
+        String busyId; // la que está bajando; puede ser null
+        final List<Song> pending = new ArrayList<>();
+    }
+
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final CopyOnWriteArrayList<Runnable> LISTENERS = new CopyOnWriteArrayList<>();
     private static final Runnable NOTIFY = () -> {
@@ -160,7 +170,8 @@ final class SongQueue {
         LISTENERS.remove(listener);
     }
 
-    private static void changed() {
+    /** También lo llama la descarga suelta al terminar, para que «Descargas» se ponga al día. */
+    static void changed() {
         MAIN.removeCallbacks(NOTIFY);
         MAIN.post(NOTIFY);
     }
@@ -180,7 +191,8 @@ final class SongQueue {
         status.reason = batch.reason;
         status.preparing = batch == sPreparing;
         status.busy = batch.current != null;
-        Song song = batch.current;
+        // Quitada con la ✕: ya no es «la canción» aunque tarde un momento en cortar
+        Song song = batch.current != null && batch.songs.contains(batch.current) ? batch.current : null;
         for (Song s : batch.songs) {
             if (batch.done.contains(s.id) || batch.failed.contains(s.id)) {
                 status.finished++;
@@ -191,6 +203,81 @@ final class SongQueue {
         status.song = song != null ? song.title : null;
         status.isLong = song != null && song.isLong;
         return status;
+    }
+
+    @Nullable
+    static synchronized Queue queue(Context context) {
+        Status status = status(context);
+        if (status == null) {
+            return null;
+        }
+        Batch batch = sBatch != null ? sBatch : sPreparing;
+        Queue queue = new Queue();
+        queue.status = status;
+        String artist = null;
+        boolean same = true;
+        for (Song song : batch.songs) {
+            if (artist == null) {
+                artist = song.artist;
+            }
+            same &= !TextUtils.isEmpty(song.artist) && song.artist.equals(artist);
+            if (!batch.done.contains(song.id) && !batch.failed.contains(song.id)) {
+                queue.pending.add(song);
+                if (song == batch.current) {
+                    queue.busyId = song.id;
+                }
+            }
+        }
+        queue.artist = same && !"null".equals(artist) ? artist : null;
+        return queue;
+    }
+
+    /** No bajar esta canción de la lista (la ✕). Lo que ya se bajó no se toca. */
+    static void skip(Context context, String listId, String songId) {
+        boolean close;
+        synchronized (SongQueue.class) {
+            load(context);
+            Batch batch = sBatch;
+            if (batch == null || !TextUtils.equals(batch.id, listId) || batch.done.contains(songId)) {
+                return;
+            }
+            Song song = null;
+            for (Song s : batch.songs) {
+                if (s.id.equals(songId)) {
+                    song = s;
+                }
+            }
+            if (song == null) {
+                return;
+            }
+            batch.songs.remove(song);
+            batch.failed.remove(songId);
+            if (songId.equals(batch.blockedId)) {
+                batch.blockedId = null;
+            }
+            if (songId.equals(batch.suspect)) {
+                batch.suspect = null;
+            }
+            batch.skipped = true;
+            if (batch.current == song) {
+                SongDownloads.cancel(songId);
+            }
+            // En pausa y sin nada bajando no hay hilo que la cierre
+            close = batch.paused && batch.current == null && next(batch) == null;
+            if (close) {
+                sBatch = null;
+                delete();
+            } else {
+                // A media canción, la espera sigue contando desde ahora
+                save(batch.current != null ? SystemClock.elapsedRealtime() : SongDownloads.lastEnd());
+            }
+        }
+        Log.d(TAG, "Quitada " + songId);
+        SongDownloads.wake(); // puede que el hilo estuviera esperando justo por ella
+        if (close) {
+            SongDownloadService.dismiss(context);
+        }
+        changed();
     }
 
     /** Falta cargar canciones de la lista (que se sepa). */
@@ -340,6 +427,9 @@ final class SongQueue {
                 return; // se detuvo mientras cargaba
             }
             sPreparing = null;
+            if (songs != null) {
+                remember(app, batch, songs);
+            }
             if (songs == null) {
                 MessageHelpers.showMessage(app, R.string.mobile_queue_prepare_failed);
             } else if (done.size() == songs.size()) {
@@ -358,6 +448,23 @@ final class SongQueue {
         if (sBatch == batch) {
             SongDownloadService.start(app);
         }
+    }
+
+    // Lista OLAK5uy_: en las de un álbum, los videoclips se cambian por la pista del disco (SongDownloads)
+    private static boolean isAlbum(String listId) {
+        return listId != null && listId.startsWith("OLAK5uy_");
+    }
+
+    /** Anota de qué lista son (también las que ya estaban). Los álbumes no: ya se agrupan por su ficha. */
+    private static void remember(Context app, Batch batch, List<Song> songs) {
+        if (batch.id == null || isAlbum(batch.id)) {
+            return;
+        }
+        List<String> ids = new ArrayList<>(songs.size());
+        for (Song song : songs) {
+            ids.add(song.id);
+        }
+        Schedulers.io().scheduleDirect(() -> SongLists.put(app, batch.id, batch.title, ids));
     }
 
     /** Avisa que hay videos largos por bajar: tardan bastante más y quedan para el final. */
@@ -446,7 +553,8 @@ final class SongQueue {
     static void work(Context app, Runnable keepAwake) {
         while (true) {
             Batch batch = sBatch;
-            if (batch == null || batch.paused) {
+            // En pausa no sigue; salvo que con la ✕ ya no quede nada: entonces se cierra
+            if (batch == null || (batch.paused && !(batch.skipped && next(batch) == null))) {
                 return;
             }
             keepAwake.run();
@@ -463,7 +571,7 @@ final class SongQueue {
                 markDone(batch, next);
                 continue;
             }
-            if (!SongDownloads.reserveSpaced(next.id, GAP_MS, () -> sBatch != batch || batch.paused)) {
+            if (!SongDownloads.reserveSpaced(next.id, GAP_MS, () -> sBatch != batch || batch.paused || !batch.songs.contains(next))) {
                 continue;
             }
             keepAwake.run(); // la espera pudo ser larga (una suelta grande delante)
@@ -480,7 +588,7 @@ final class SongQueue {
                 continue;
             }
             synchronized (SongQueue.class) {
-                if (sBatch != batch || batch.paused) {
+                if (sBatch != batch || batch.paused || !batch.songs.contains(next)) {
                     SongDownloads.release();
                     continue;
                 }
@@ -489,7 +597,8 @@ final class SongQueue {
             }
             changed();
             Log.d(TAG, "Pide " + next.id);
-            apply(batch, next, SongDownloads.downloadReserved(app, next.id, next.title, next.artist));
+            apply(batch, next, SongDownloads.downloadReserved(app, next.id, next.title, next.artist, batch.title,
+                    isAlbum(batch.id)));
         }
     }
 
@@ -499,9 +608,15 @@ final class SongQueue {
         synchronized (SongQueue.class) {
             batch.current = null;
             if (sBatch != batch) {
+                changed(); // la que estaba bajando terminó igual: «Descargas» tiene que verla
                 return; // se detuvo: ya no hay nada que anotar
             }
-            switch (result) {
+            // Quitada mientras bajaba: ni cuenta como fallo ni pausa
+            if (!batch.songs.contains(song)) {
+                if (result == SongDownloads.Result.DONE) {
+                    batch.got++; // la ✕ llegó tarde y quedó guardada
+                }
+            } else switch (result) {
                 case DONE:
                     batch.done.add(song.id);
                     batch.got++;
@@ -567,7 +682,7 @@ final class SongQueue {
 
     private static void recount(Context app, Batch batch) {
         Set<String> done = new HashSet<>();
-        for (Song song : batch.songs) { // songs no cambia después de empezar
+        for (Song song : batch.songs) { // copia al iterar: la ✕ puede quitar a la vez
             if (SongDownloads.find(app, song.id) != null) {
                 done.add(song.id);
             }
@@ -590,7 +705,9 @@ final class SongQueue {
                 return;
             }
             int failed = batch.failed.size();
-            sSummary = batch.title + "\n" + (failed == 0 ? app.getString(R.string.mobile_queue_done, batch.got)
+            // Si se quitó todo con la ✕ sin bajar ni fallar nada, no hay qué avisar
+            sSummary = batch.skipped && batch.got == 0 && failed == 0 ? null
+                    : batch.title + "\n" + (failed == 0 ? app.getString(R.string.mobile_queue_done, batch.got)
                     : app.getString(R.string.mobile_queue_done_failed, batch.got, failed));
             sBatch = null;
             delete();

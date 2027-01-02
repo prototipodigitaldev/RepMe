@@ -55,6 +55,8 @@ final class SongDownloads {
 
     private static volatile String sId; // canción que se está bajando (null: ninguna)
     private static volatile int sPercent;
+    private static boolean sForList; // el turno es de la lista; solo bajo GATE
+    private static volatile boolean sCancelled; // la ✕ sobre la canción de la lista que está bajando
     private static long sLastEnd; // elapsedRealtime en que terminó la última descarga (0: ninguna); solo bajo GATE
 
     private SongDownloads() {
@@ -67,7 +69,8 @@ final class SongDownloads {
         UNAVAILABLE(R.string.mobile_download_refused), // solo este video no se puede
         NO_NETWORK(R.string.mobile_download_no_network),
         NO_SPACE(R.string.mobile_download_no_space),
-        ERROR(R.string.mobile_download_error);
+        ERROR(R.string.mobile_download_error),
+        CANCELLED(0); // solo en listas: se quitó con la ✕, sin aviso
 
         final int messageRes;
 
@@ -169,12 +172,13 @@ final class SongDownloads {
                 MessageHelpers.showMessage(app, R.string.mobile_download_busy);
                 return;
             }
-            take(videoId);
+            take(videoId, false);
         }
         MessageHelpers.showMessage(app, R.string.mobile_download_started);
         Schedulers.io().scheduleDirect(() -> {
-            final Result result = downloadReserved(app, videoId, title, artist);
+            final Result result = downloadReserved(app, videoId, title, artist, null, false);
             new Handler(Looper.getMainLooper()).post(() -> MessageHelpers.showMessage(app, result.messageRes));
+            SongQueue.changed();
         });
     }
 
@@ -186,9 +190,26 @@ final class SongDownloads {
         return shown != null && shown.endsWith(mark) ? shown.substring(0, shown.length() - mark.length()) : shown;
     }
 
-    private static void take(String videoId) {
+    private static void take(String videoId, boolean forList) {
         sId = videoId;
         sPercent = 0;
+        sForList = forList;
+        sCancelled = false;
+    }
+
+    /** Corta la canción de la lista que está bajando; a una suelta no la toca. */
+    static void cancel(String videoId) {
+        synchronized (GATE) {
+            if (sForList && videoId.equals(sId)) {
+                sCancelled = true;
+            }
+        }
+    }
+
+    private static void checkCancelled() throws Failure {
+        if (sCancelled) {
+            throw new Failure(Result.CANCELLED, "quitada de la lista");
+        }
     }
 
     /**
@@ -200,7 +221,7 @@ final class SongDownloads {
             while (!cancelled.getAsBoolean()) {
                 long left = sLastEnd == 0 ? 0 : sLastEnd + gapMs - SystemClock.elapsedRealtime();
                 if (sId == null && left <= 0) {
-                    take(videoId);
+                    take(videoId, true);
                     return true;
                 }
                 try {
@@ -217,6 +238,7 @@ final class SongDownloads {
     static void release() {
         synchronized (GATE) {
             sId = null;
+            sCancelled = false;
             GATE.notifyAll();
         }
     }
@@ -242,18 +264,34 @@ final class SongDownloads {
         }
     }
 
-    /** Baja y guarda una canción con el turno ya tomado, y lo suelta. Bloquea: nunca desde el hilo principal. */
-    static Result downloadReserved(Context app, String videoId, String title, String artist) {
+    /**
+     * Baja y guarda una canción con el turno ya tomado, y lo suelta. list: título de la lista de la que se baja, o
+     * null; fromAlbum: esa lista es un álbum. Bloquea: nunca desde el hilo principal.
+     */
+    static Result downloadReserved(Context app, String videoId, String title, String artist, String list,
+            boolean fromAlbum) {
         File part = new File(dir(app), videoId + PART);
         Result result;
         synchronized (LOCK) {
             try {
-                Source source = download(app, videoId, part);
-                SongInfo info = SongInfo.fetch(videoId);
-                store(app, part, videoId, source.extension, source.itag,
-                        info != null && info.title != null ? info.title : title,
-                        info != null && info.artist != null ? info.artist : artist,
-                        info != null ? info.album : null);
+                // En un álbum se pregunta antes de bajar: si la fila es un videoclip se baja la pista del disco
+                SongInfo info = fromAlbum ? SongInfo.fetch(videoId) : null;
+                SongAlbum.Track disc = info != null && info.video ? findDisc(info, list) : null;
+                if (disc == null || !linkClip(app, disc.id, videoId)) {
+                    Source source = download(app, disc != null ? disc.id : videoId, part);
+                    if (!fromAlbum) {
+                        info = SongInfo.fetch(videoId);
+                    }
+                    if (disc != null) {
+                        store(app, part, disc.id, videoId, source.extension, source.itag, disc.title, info.artist,
+                                disc.album, false, list, true, true);
+                    } else {
+                        store(app, part, videoId, null, source.extension, source.itag,
+                                info != null && info.title != null ? info.title : title,
+                                info != null && info.artist != null ? info.artist : artist,
+                                info != null ? info.album : null, info != null && info.video, list, fromAlbum, true);
+                    }
+                }
                 result = Result.DONE;
             } catch (Failure e) {
                 Log.d(TAG, "Falló " + videoId + ": " + e.getMessage());
@@ -264,6 +302,9 @@ final class SongDownloads {
                 result = isNetworkError(e) || !isConnected(app) ? Result.NO_NETWORK
                         : dir(app).getUsableSpace() < CHUNK_BYTES ? Result.NO_SPACE
                         : Result.ERROR;
+            }
+            if (sCancelled && result != Result.DONE) {
+                result = Result.CANCELLED; // quitada a la vez que fallaba: el fallo ya no importa
             }
             if (part.exists() && !part.delete()) {
                 Log.d(TAG, "No se pudo borrar el .part de " + videoId);
@@ -276,17 +317,63 @@ final class SongDownloads {
         return result;
     }
 
-    /** Guarda el audio completo en su sitio, lo anota y solo entonces borra el original. */
-    private static void store(Context app, File complete, String videoId, String extension, int itag,
-            String title, String artist, String album) throws IOException {
+    /** La pista del disco de un videoclip de la lista de un álbum, o null: entonces se baja lo que hay. */
+    private static SongAlbum.Track findDisc(SongInfo info, String list) {
+        SongAlbum.Track disc = info.title != null && info.artist != null ? SongAlbum.disc(info.title, info.artist,
+                albumName(list), SongInfo.search(info.artist + " " + info.title)) : null;
+        return disc != null && isValidId(disc.id) ? disc : null;
+    }
+
+    /** Si la del disco ya estaba guardada, solo se anota que también vale por ese videoclip. */
+    private static boolean linkClip(Context app, String discId, String clipId) {
+        if (find(app, discId) == null) {
+            return false;
+        }
+        synchronized (SongIndex.class) {
+            SongIndex.Card card = SongIndex.get(app, discId);
+            if (card == null) {
+                return false;
+            }
+            card.clip = clipId;
+            return SongIndex.put(app, discId, card);
+        }
+    }
+
+    private static String albumName(String list) {
+        return list != null ? list.replaceFirst("(?iu)^\\s*[aá]lbum\\s*-\\s*", "").trim() : "";
+    }
+
+    /**
+     * Guarda el audio completo en su sitio, lo anota y solo entonces borra el original. Sin álbum lo busca en el
+     * catálogo; si tampoco, va a la carpeta de la lista o a «Sencillos». Un videoclip que no viene de un álbum queda
+     * sin disco, en la carpeta del artista (como en RepMe para PC).
+     */
+    private static void store(Context app, File complete, String videoId, String clip, String extension, int itag,
+            String title, String artist, String album, boolean video, String list, boolean fromAlbum, boolean cancellable)
+            throws IOException, Failure {
         SongIndex.Card card = new SongIndex.Card();
         card.title = title;
         card.artist = artist;
-        card.album = album;
+        card.clip = clip;
+        card.video = video;
+        boolean loose = video && !fromAlbum;
+        card.album = loose ? null : album;
+        if (card.album == null && !video) {
+            findAlbum(card);
+        }
+        if (card.album == null && !loose) {
+            String name = albumName(list);
+            card.folder = name.isEmpty() ? "Sencillos" : name;
+        }
         card.itag = itag;
         card.size = complete.length();
         card.date = System.currentTimeMillis();
-        card.uri = SongStorage.save(app, complete, SongNames.folders(artist, album), SongNames.title(title), extension);
+        if (cancellable) {
+            checkCancelled(); // último momento: buscar el álbum tarda
+        }
+        card.uri = SongStorage.save(app, complete,
+                SongNames.folders(card.artist, card.album != null ? card.album : card.folder),
+                SongNames.title(title), extension);
         synchronized (SongIndex.class) {
             // Sin original: el usuario la quitó mientras se mudaba
             if (!complete.exists() || !SongIndex.put(app, videoId, card)) {
@@ -298,6 +385,23 @@ final class SongDownloads {
             }
         }
         Log.d(TAG, "Guardada " + videoId + ": " + card.size + " bytes en " + card.uri);
+    }
+
+    /** Un solo pedido al catálogo; cualquier fallo deja la canción sin álbum, sin cortar la descarga. */
+    private static void findAlbum(SongIndex.Card card) {
+        try {
+            String query = SongAlbum.query(card.title, card.artist);
+            SongAlbum.Match match = query != null
+                    ? SongAlbum.find(card.title, card.artist, SongInfo.search(query)) : null;
+            if (match != null) {
+                card.album = match.album;
+                if (match.artist != null) {
+                    card.artist = match.artist;
+                }
+            }
+        } catch (RuntimeException e) {
+            Log.d(TAG, "Sin álbum: " + e.getClass().getSimpleName());
+        }
     }
 
     /**
@@ -346,9 +450,9 @@ final class SongDownloads {
             return;
         }
         try {
-            store(app, file, videoId, name.group(2), 0, info.title,
-                    info.artist != null ? info.artist : info.byline, info.album);
-        } catch (IOException e) {
+            store(app, file, videoId, null, name.group(2), 0, info.title,
+                    info.artist != null ? info.artist : info.byline, info.album, info.video, null, false, false);
+        } catch (IOException | Failure e) {
             Log.d(TAG, "No se pudo mudar " + videoId + ": " + e.getClass().getSimpleName());
         }
     }
@@ -382,6 +486,7 @@ final class SongDownloads {
             boolean renewed = false;
             long done = 0;
             while (done < total) {
+                checkCancelled();
                 long end = Math.min(done + CHUNK_BYTES, total) - 1;
                 HttpURLConnection connection = open(source, "bytes=" + done + "-" + end);
                 try {
@@ -412,6 +517,7 @@ final class SongDownloads {
                             }
                             out.write(buffer, 0, read);
                             left -= read;
+                            checkCancelled();
                         }
                     }
                     done = end + 1;

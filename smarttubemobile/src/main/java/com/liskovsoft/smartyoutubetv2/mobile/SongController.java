@@ -394,12 +394,21 @@ final class SongController {
 
     /** Color vibrante/dominante oscurecido para que el texto blanco se lea; abajo, aún más oscuro. */
     private void applyPalette(Palette palette) {
+        int[] colors = paletteColors(palette);
+        if (colors != null) {
+            applyBackground(colors[0], colors[1]);
+        }
+    }
+
+    /** Los colores de arriba y abajo del degradado; null si la carátula no da color. */
+    @Nullable
+    static int[] paletteColors(Palette palette) {
         Palette.Swatch swatch = palette.getDarkVibrantSwatch();
         if (swatch == null) swatch = palette.getVibrantSwatch();
         if (swatch == null) swatch = palette.getDominantSwatch();
         if (swatch == null) swatch = palette.getMutedSwatch();
         if (swatch == null) {
-            return;
+            return null;
         }
 
         float[] hsv = new float[3];
@@ -408,7 +417,7 @@ final class SongController {
         hsv[2] = Math.min(hsv[2], 0.40f);
         int top = Color.HSVToColor(hsv);
         hsv[2] = hsv[2] * 0.4f;
-        applyBackground(top, Color.HSVToColor(hsv));
+        return new int[]{top, Color.HSVToColor(hsv)};
     }
 
     private void applyBackground(int top, int bottom) {

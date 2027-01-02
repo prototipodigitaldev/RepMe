@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Translúcido: aclara el degradado en vez de taparlo con un parche -->
+    <solid android:color="#1AFFFFFF" />
+    <corners android:radius="12dp" />
+</shape>

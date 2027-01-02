@@ -150,6 +150,11 @@ public class BrowseFragment extends Fragment implements BrowseView {
     private View mUpdateFrame;
     private OnBackPressedCallback mUpdateBack;
     private boolean mUpdateShown;
+    // Pantalla «Descargas» (DownloadsFragment, hija en downloads_frame): tapa el contenido, no las barras de abajo
+    private static final String TAG_DOWNLOADS = "downloads";
+    private View mDownloadsFrame;
+    private OnBackPressedCallback mDownloadsBack;
+    private boolean mDownloadsShown;
     // Pestaña «Tú» (cuarta de la barra inferior): no es una sección, abre el diálogo de cuenta
     private View mAccountTab;
     private ImageView mAccountButton; // avatar dentro de la pestaña
@@ -253,6 +258,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
         mUploadsFrame = root.findViewById(R.id.uploads_frame);
         mSearchFrame = root.findViewById(R.id.search_frame);
         mUpdateFrame = root.findViewById(R.id.update_frame);
+        mDownloadsFrame = root.findViewById(R.id.downloads_frame);
         // Al recrearse la Activity el sistema restaura la lista hija, pero sin datos ni presenter: se descarta
         if (savedInstanceState != null) {
             Fragment staleSearch = getChildFragmentManager().findFragmentByTag(TAG_SEARCH);
@@ -270,6 +276,11 @@ public class BrowseFragment extends Fragment implements BrowseView {
                 getChildFragmentManager().beginTransaction().remove(staleUpdate).commitAllowingStateLoss();
             }
             mUpdateFrame.setVisibility(View.GONE);
+            Fragment staleDownloads = getChildFragmentManager().findFragmentByTag(TAG_DOWNLOADS);
+            if (staleDownloads != null) {
+                getChildFragmentManager().beginTransaction().remove(staleDownloads).commitAllowingStateLoss();
+            }
+            mDownloadsFrame.setVisibility(View.GONE);
         }
         mYouAvatar = root.findViewById(R.id.you_avatar);
         mYouName = root.findViewById(R.id.you_name);
@@ -356,6 +367,19 @@ public class BrowseFragment extends Fragment implements BrowseView {
             }
         };
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), mUpdateBack);
+        // Atrás en «Descargas» sube un nivel y, en el primero, la cierra. Antes que el de la lista: «Ir al artista»
+        // abre una encima y esa atiende primero
+        mDownloadsBack = new OnBackPressedCallback(false) {
+            @Override
+            public void handleOnBackPressed() {
+                Fragment downloads = getChildFragmentManager().findFragmentByTag(TAG_DOWNLOADS);
+                if (downloads instanceof DownloadsFragment && ((DownloadsFragment) downloads).goUp()) {
+                    return;
+                }
+                closeDownloads();
+            }
+        };
+        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), mDownloadsBack);
         // Atrás con la lista abierta la cierra. Va antes que el del reproductor (se registra cuando se agrega la capa),
         // así con el reproductor visible atiende este primero y solo lo baja
         mUploadsBack = new OnBackPressedCallback(false) {
@@ -463,6 +487,9 @@ public class BrowseFragment extends Fragment implements BrowseView {
         mUpdateShown = false;
         mUpdateFrame = null;
         mUpdateBack = null;
+        mDownloadsShown = false;
+        mDownloadsFrame = null;
+        mDownloadsBack = null;
         ViewManager.instance(requireContext().getApplicationContext()).setOverlayShown(ChannelUploadsView.class, false);
         ViewManager.instance(requireContext().getApplicationContext()).setOverlayShown(SearchView.class, false);
         mDrawer = null;
@@ -557,6 +584,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
         closeUploads(false);
         closeSearch();
         closeUpdate();
+        closeDownloads();
         if (mDrawer != null) {
             mDrawer.closeDrawer(GravityCompat.START);
         }
@@ -600,10 +628,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
             mYouLiked.load();
             mYouLater.load();
         }
-        if (mTopBar != null) {
-            // Con la lista abierta ella trae su propia cabecera (título y atrás)
-            mTopBar.setVisibility(mUploadsShown || mSearchShown || (mYouSelected && session) ? View.GONE : View.VISIBLE);
-        }
+        updateTopBar();
     }
 
     // ---- Lista de playlist/canal (capa hija) ----
@@ -649,6 +674,10 @@ public class BrowseFragment extends Fragment implements BrowseView {
 
     private void setUploadsShown(boolean shown) {
         mUploadsShown = shown;
+        Fragment downloads = getChildFragmentManager().findFragmentByTag(TAG_DOWNLOADS);
+        if (downloads instanceof DownloadsFragment) {
+            ((DownloadsFragment) downloads).updatePolling(); // «Ir al artista» la tapa
+        }
         if (mUploadsFrame != null) {
             mUploadsFrame.setVisibility(shown ? View.VISIBLE : View.GONE);
         }
@@ -656,8 +685,14 @@ public class BrowseFragment extends Fragment implements BrowseView {
             mUploadsBack.setEnabled(shown);
         }
         ViewManager.instance(requireContext().getApplicationContext()).setOverlayShown(ChannelUploadsView.class, shown);
+        updateTopBar();
+    }
+
+    /** Las capas con cabecera propia (lista, buscador, Descargas) y «Tú» con sesión ocultan la barra superior. */
+    private void updateTopBar() {
         if (mTopBar != null) {
-            mTopBar.setVisibility(shown || mSearchShown || (mYouSelected && mAccount != null) ? View.GONE : View.VISIBLE);
+            mTopBar.setVisibility(mUploadsShown || mSearchShown || mDownloadsShown || (mYouSelected && mAccount != null)
+                    ? View.GONE : View.VISIBLE);
         }
     }
 
@@ -670,6 +705,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
         }
         closeUploads(false);
         closeSearch();
+        closeDownloads();
         commitSafely(getChildFragmentManager().beginTransaction().add(R.id.update_frame, new UpdateFragment(), TAG_UPDATE));
         setUpdateShown(true);
     }
@@ -706,15 +742,62 @@ public class BrowseFragment extends Fragment implements BrowseView {
         if (mUpdateBack != null) {
             mUpdateBack.setEnabled(shown);
         }
-        if (mTopBar != null) {
-            mTopBar.setVisibility(mUploadsShown || mSearchShown || (mYouSelected && mAccount != null) ? View.GONE : View.VISIBLE);
-        }
+        updateTopBar();
     }
 
     /** MainActivity: terminó la consulta en segundo plano y cambió la oferta; el menú la muestra u oculta. */
     void onUpdateOfferChanged() {
         if (mDrawerAdapter != null) {
             mDrawerAdapter.notifyDataSetChanged();
+        }
+    }
+
+    // ---- Descargas (capa hija) ----
+
+    boolean isDownloadsShown() {
+        return mDownloadsShown;
+    }
+
+    /** Desde la fila del menú lateral: cierra el menú y la abre (si ya estaba, vuelve a su primer nivel). */
+    private void openDownloads() {
+        if (mDrawer != null) {
+            mDrawer.closeDrawer(GravityCompat.START);
+        }
+        if (mDownloadsFrame == null) {
+            return;
+        }
+        closeUploads(false);
+        closeSearch();
+        closeUpdate();
+        closeDownloads();
+        commitSafely(getChildFragmentManager().beginTransaction()
+                .add(R.id.downloads_frame, new DownloadsFragment(), TAG_DOWNLOADS));
+        setDownloadsShown(true);
+    }
+
+    void closeDownloads() {
+        if (!mDownloadsShown) {
+            return;
+        }
+        FragmentManager fm = getChildFragmentManager();
+        Fragment current = fm.findFragmentByTag(TAG_DOWNLOADS);
+        if (current != null) {
+            commitSafely(fm.beginTransaction().remove(current));
+        }
+        setDownloadsShown(false);
+    }
+
+    private void setDownloadsShown(boolean shown) {
+        mDownloadsShown = shown;
+        if (mDownloadsFrame != null) {
+            mDownloadsFrame.setVisibility(shown ? View.VISIBLE : View.GONE);
+        }
+        if (mDownloadsBack != null) {
+            mDownloadsBack.setEnabled(shown);
+        }
+        updateTopBar();
+        if (mDrawerAdapter != null) {
+            mDrawerAdapter.notifyDataSetChanged(); // cambia la fila marcada
         }
     }
 
@@ -730,6 +813,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
             return;
         }
         closeUpdate();
+        closeDownloads();
         commitSafely(getChildFragmentManager().beginTransaction().add(R.id.search_frame, new SearchFragment(), TAG_SEARCH));
         setSearchShown(true);
     }
@@ -764,9 +848,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
             mSearchBack.setEnabled(shown);
         }
         ViewManager.instance(requireContext().getApplicationContext()).setOverlayShown(SearchView.class, shown);
-        if (mTopBar != null) {
-            mTopBar.setVisibility(shown || mUploadsShown || (mYouSelected && mAccount != null) ? View.GONE : View.VISIBLE);
-        }
+        updateTopBar();
     }
 
     /** El buscador la esconde con el teclado abierto (sin esto subiría sobre el teclado). */
@@ -1276,6 +1358,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
         closeUploads(false);
         closeSearch();
         closeUpdate();
+        closeDownloads();
         if (mDrawer != null) {
             mDrawer.closeDrawer(GravityCompat.START);
         }
@@ -1986,6 +2069,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
         private static final int TYPE_HEADER = 0;
         private static final int TYPE_SECTION = 1;
         private static final int TYPE_UPDATE = 2;
+        private static final int TYPE_DOWNLOADS = 3; // siempre la última
 
         class Holder extends RecyclerView.ViewHolder {
             final ImageView icon;
@@ -2030,6 +2114,9 @@ public class BrowseFragment extends Fragment implements BrowseView {
             // Orden: cabecera de cuenta, «Actualizar» (si hay oferta) y luego las secciones
             if (hasHeader() && position == 0) {
                 return TYPE_HEADER;
+            }
+            if (position == getItemCount() - 1) {
+                return TYPE_DOWNLOADS;
             }
             return hasUpdate() && position == (hasHeader() ? 1 : 0) ? TYPE_UPDATE : TYPE_SECTION;
         }
@@ -2108,8 +2195,12 @@ public class BrowseFragment extends Fragment implements BrowseView {
                 bindUpdate(holder);
                 return;
             }
+            if (getItemViewType(position) == TYPE_DOWNLOADS) {
+                bindDownloads(holder);
+                return;
+            }
             final BrowseSection section = mDrawerSections.get(position - offset());
-            boolean selected = section.getId() == mSelectedSectionId;
+            boolean selected = !mDownloadsShown && section.getId() == mSelectedSectionId;
 
             holder.title.setText(sectionTitle(section));
             holder.title.setTextColor(navColor(selected));
@@ -2144,6 +2235,23 @@ public class BrowseFragment extends Fragment implements BrowseView {
             holder.icon.setImageResource(R.drawable.ic_system_update);
             holder.icon.setColorFilter(accent);
             holder.itemView.setOnClickListener(v -> openUpdate());
+        }
+
+        /** «Descargas»: no es una sección del presenter; misma fila y mismos colores que las demás. */
+        private void bindDownloads(Holder holder) {
+            holder.title.setText(R.string.mobile_downloads);
+            holder.title.setTextColor(navColor(mDownloadsShown));
+            holder.title.setTypeface(null, mDownloadsShown ? Typeface.BOLD : Typeface.NORMAL);
+            holder.itemView.setBackgroundColor(mDownloadsShown
+                    ? androidx.core.content.ContextCompat.getColor(requireContext(), R.color.nav_selected_bg) : 0);
+            LinearLayout.LayoutParams ip = (LinearLayout.LayoutParams) holder.icon.getLayoutParams();
+            ip.width = ip.height = dp(40);
+            ip.setMarginEnd(dp(32));
+            holder.icon.setLayoutParams(ip);
+            Glide.with(holder.icon).clear(holder.icon);
+            holder.icon.setImageResource(R.drawable.ic_download);
+            holder.icon.setColorFilter(navColor(mDownloadsShown));
+            holder.itemView.setOnClickListener(v -> openDownloads());
         }
 
         private void bindHeader(HeaderHolder h) {
@@ -2182,7 +2290,7 @@ public class BrowseFragment extends Fragment implements BrowseView {
 
         @Override
         public int getItemCount() {
-            return mDrawerSections.size() + offset();
+            return mDrawerSections.size() + offset() + 1; // + «Descargas»
         }
     }
 
