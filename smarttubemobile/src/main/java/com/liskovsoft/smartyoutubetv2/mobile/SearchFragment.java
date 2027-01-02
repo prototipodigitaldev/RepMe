@@ -3,7 +3,6 @@ package com.liskovsoft.smartyoutubetv2.mobile;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -24,7 +23,6 @@ import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
-import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -86,12 +84,8 @@ public class SearchFragment extends Fragment implements SearchView {
     // ---- Solo con mFromMusic (buscador de Música) ----
     private static final String TAG = "SearchFragment";
     private static final int MAX_ROW_ITEMS = 20;
-    private static final int[] CATEGORY_COLORS = {0xFFE8115B, 0xFF477D95, 0xFF8D67AB, 0xFF148A08, 0xFFBA5D07, 0xFF1E3264};
-    private static final int[] CATEGORY_NAMES = {R.string.mobile_msearch_cat_music, R.string.mobile_msearch_cat_podcasts,
-            R.string.mobile_msearch_cat_instrumental, R.string.mobile_msearch_cat_relax, R.string.mobile_msearch_cat_nature,
-            R.string.mobile_msearch_cat_focus};
     private MusicSearchAdapter mMusicAdapter;
-    private RecyclerView mCategoryList;
+    private MusicGenreScreen mGenres;
     // Peticiones de canal, listas y página del canal; se cancelan al buscar de nuevo o al salir
     private final CompositeDisposable mMusicBag = new CompositeDisposable();
     // Cada búsqueda lleva un número: las respuestas de una anterior que ya estaban en cola de la UI se descartan
@@ -121,7 +115,13 @@ public class SearchFragment extends Fragment implements SearchView {
         mClearButton = root.findViewById(R.id.search_clear);
         mProgress = root.findViewById(R.id.search_progress);
         mSuggestionList = root.findViewById(R.id.search_suggestions);
-        root.findViewById(R.id.search_back).setOnClickListener(v -> closeSelf());
+        root.findViewById(R.id.search_back).setOnClickListener(v -> {
+            if (mGenres != null && mGenres.isOpen()) {
+                mGenres.close();
+            } else {
+                closeSelf();
+            }
+        });
 
         mPresenter = SearchPresenter.instance(requireActivity());
 
@@ -280,6 +280,17 @@ public class SearchFragment extends Fragment implements SearchView {
             mPresenter.onViewResumed();
         }
         mFirstResume = false;
+        if (mGenres != null) {
+            mGenres.setResumed(true);
+        }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (mGenres != null) {
+            mGenres.setResumed(false);
+        }
     }
 
     @Override
@@ -289,6 +300,9 @@ public class SearchFragment extends Fragment implements SearchView {
         // La Activity no se recrea al girar. En Música son filas de canción: siempre una columna
         if (mLayoutManager != null && !mFromMusic) {
             mLayoutManager.applyColumns(VideoCardBinder.columns(newConfig), true);
+        }
+        if (mGenres != null) {
+            mGenres.onConfigurationChanged();
         }
     }
 
@@ -303,7 +317,10 @@ public class SearchFragment extends Fragment implements SearchView {
         mMusicBag.clear();
         mMusicGen++;
         mMusicAdapter = null;
-        mCategoryList = null;
+        if (mGenres != null) {
+            mGenres.destroy();
+            mGenres = null;
+        }
         mAdapter = null;
         mSuggestionAdapter = null;
         mInput = null;
@@ -323,8 +340,12 @@ public class SearchFragment extends Fragment implements SearchView {
         }
     }
 
-    /** Atrás: con sugerencias sobre los resultados solo se ocultan (true); si no, el que llama cierra el buscador. */
+    /** Atrás: con un género abierto vuelve a las tarjetas; con sugerencias sobre los resultados solo se ocultan (true); si no, el que llama cierra el buscador. */
     boolean handleBack() {
+        if (mGenres != null && mGenres.isOpen()) {
+            mGenres.close();
+            return true;
+        }
         if (mSuggestionList != null && mHasResults && mSuggestionList.getVisibility() == View.VISIBLE) {
             hideSuggestions();
             hideKeyboard();
@@ -373,7 +394,7 @@ public class SearchFragment extends Fragment implements SearchView {
 
     @SuppressWarnings("NotifyDataSetChanged")
     private void showSuggestions(List<Tag> tags, boolean history) {
-        // En Música el campo vacío muestra las categorías, no el historial
+        // En Música el campo vacío muestra los géneros, no el historial
         if (mFromMusic && history) {
             hideSuggestions();
             return;
@@ -457,10 +478,9 @@ public class SearchFragment extends Fragment implements SearchView {
 
     // ---- Buscador de Música (solo con mFromMusic) ----
 
-    /** Adaptador de resultados de Música y cuadrícula de categorías del campo vacío. */
+    /** Adaptador de resultados de Música y tarjetas de géneros del campo vacío. */
     private void setupMusicResults(View root) {
-        mMusicAdapter = new MusicSearchAdapter(mVideos, getResources().getDisplayMetrics().widthPixels,
-                getResources().getDisplayMetrics().density, new MusicSearchAdapter.Listener() {
+        final MusicSearchAdapter.Listener listener = new MusicSearchAdapter.Listener() {
             @Override
             public void onArtist(Video channel) {
                 openArtist();
@@ -494,20 +514,19 @@ public class SearchFragment extends Fragment implements SearchView {
                     mPresenter.onVideoItemLongClicked(video);
                 }
             }
-        });
-
-        mCategoryList = root.findViewById(R.id.search_categories);
-        mCategoryList.setLayoutManager(new GridLayoutManager(requireContext(), 2));
-        mCategoryList.setAdapter(new CategoryAdapter());
+        };
+        mMusicAdapter = new MusicSearchAdapter(mVideos, getResources().getDisplayMetrics().widthPixels,
+                getResources().getDisplayMetrics().density, listener);
+        mGenres = new MusicGenreScreen(root, listener, this::hideKeyboard);
     }
 
-    /** Las tarjetas de categoría solo se ven en Música con el campo vacío. */
+    /** Las tarjetas de géneros solo se ven en Música con el campo vacío. */
     private void updateCategories() {
-        if (mCategoryList == null || mInput == null) {
+        if (mGenres == null || mInput == null) {
             return;
         }
         boolean show = mInput.length() == 0;
-        mCategoryList.setVisibility(show ? View.VISIBLE : View.GONE);
+        mGenres.show(show);
         if (show) {
             hideSuggestions();
         }
@@ -669,48 +688,6 @@ public class SearchFragment extends Fragment implements SearchView {
         presenter.clear();
         presenter.setChannel(mArtist);
         presenter.update(pick);
-    }
-
-    /** Tarjetas de color de la cuadrícula: al tocar una se escribe su nombre en el campo y se busca. */
-    private class CategoryAdapter extends RecyclerView.Adapter<CategoryAdapter.Holder> {
-        private final float mRadius = getResources().getDisplayMetrics().density * 12;
-
-        class Holder extends RecyclerView.ViewHolder {
-            final TextView label;
-
-            Holder(View v) {
-                super(v);
-                label = (TextView) v;
-                v.setOnClickListener(x -> {
-                    int pos = getBindingAdapterPosition();
-                    if (pos != RecyclerView.NO_POSITION && mInput != null) {
-                        String term = getString(CATEGORY_NAMES[pos]);
-                        setInputText(term);
-                        doSearch(term);
-                    }
-                });
-            }
-        }
-
-        @NonNull
-        @Override
-        public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            return new Holder(LayoutInflater.from(parent.getContext()).inflate(R.layout.item_search_category, parent, false));
-        }
-
-        @Override
-        public void onBindViewHolder(@NonNull Holder h, int position) {
-            h.label.setText(CATEGORY_NAMES[position]);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(CATEGORY_COLORS[position]);
-            bg.setCornerRadius(mRadius);
-            h.label.setBackground(bg);
-        }
-
-        @Override
-        public int getItemCount() {
-            return CATEGORY_NAMES.length;
-        }
     }
 
     // ---- SearchView ----

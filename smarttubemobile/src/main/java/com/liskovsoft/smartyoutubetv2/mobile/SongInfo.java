@@ -131,15 +131,29 @@ final class SongInfo {
         return node;
     }
 
+    /**
+     * El mismo pedido para los géneros del buscador: con el idioma que se le diga, más plazo (las páginas pesan) y el
+     * código HTTP en status. No llamar desde el hilo principal.
+     */
+    @Nullable
+    static JSONObject query(String method, JSONObject body, String hl, @Nullable int[] status) {
+        return post(method, body, "los géneros", hl, 2 * TIMEOUT_MS, status);
+    }
+
     /** null si falla o tarda más de 10 s en total. */
     @Nullable
     private static JSONObject post(String method, JSONObject body, String what) {
+        return post(method, body, what, "es", TIMEOUT_MS, null);
+    }
+
+    @Nullable
+    private static JSONObject post(String method, JSONObject body, String what, String hl, int timeoutMs, int[] status) {
         try {
             // Los tiempos de la conexión son por lectura: el tope total lo pone Rx. Los errores se atrapan dentro
             // para que ninguno quede sin destinatario si ya venció el plazo.
-            return Single.fromCallable(() -> request(method, body, what))
+            return Single.fromCallable(() -> request(method, body, what, hl, status))
                     .subscribeOn(Schedulers.io())
-                    .timeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                    .timeout(timeoutMs, TimeUnit.MILLISECONDS)
                     .blockingGet()[0];
         } catch (RuntimeException e) {
             Log.d(TAG, "Sin datos de " + what + ": tardó demasiado");
@@ -148,14 +162,14 @@ final class SongInfo {
     }
 
     // En un arreglo porque Rx no admite null
-    private static JSONObject[] request(String method, JSONObject request, String what) {
+    private static JSONObject[] request(String method, JSONObject request, String what, String hl, int[] status) {
         HttpURLConnection connection = null;
         try {
             byte[] body = request
                     .put("context", new JSONObject().put("client", new JSONObject()
                             .put("clientName", "WEB_REMIX")
                             .put("clientVersion", "1.20261201.01.00")
-                            .put("hl", "es")))
+                            .put("hl", hl)))
                     .toString().getBytes("UTF-8");
             connection = (HttpURLConnection) new URL(ENDPOINT + method + "?prettyPrint=false").openConnection();
             connection.setConnectTimeout(TIMEOUT_MS);
@@ -169,6 +183,9 @@ final class SongInfo {
                 out.write(body);
             }
             int code = connection.getResponseCode();
+            if (status != null) {
+                status[0] = code;
+            }
             if (code != HttpURLConnection.HTTP_OK) {
                 Log.d(TAG, "HTTP " + code + " para " + what);
                 return new JSONObject[1];

@@ -260,12 +260,44 @@
     <string name="mobile_msearch_albums">Álbumes</string>
     <string name="mobile_msearch_songs">Canciones</string>
     <string name="mobile_msearch_song">Canción</string>
-    <string name="mobile_msearch_cat_music">Música</string>
-    <string name="mobile_msearch_cat_podcasts">Podcasts</string>
-    <string name="mobile_msearch_cat_instrumental">Instrumental</string>
-    <string name="mobile_msearch_cat_relax">Relajación</string>
-    <string name="mobile_msearch_cat_nature">Naturaleza</string>
-    <string name="mobile_msearch_cat_focus">Para concentrarse</string>
+    <string name="mobile_genres_error">No se pudo cargar. Revisa tu conexión</string>
+    <!-- Géneros que YouTube Music no tiene (como en RepMe para PC) y lo que se busca para llenarlos -->
+    <string-array name="mobile_genre_own_names">
+        <item>Salsa</item>
+        <item>Merengue</item>
+        <item>Reguetón</item>
+        <item>Mariachi</item>
+        <item>Banda</item>
+        <item>Corridos</item>
+        <item>Punk</item>
+        <item>Anime</item>
+        <item>Flamenco</item>
+        <item>Bossa nova</item>
+        <item>Funk</item>
+        <item>Videojuegos</item>
+        <item>Lo-fi</item>
+        <item>Tango</item>
+        <item>Instrumental</item>
+        <item>Naturaleza</item>
+    </string-array>
+    <string-array name="mobile_genre_own_terms">
+        <item>Salsa</item>
+        <item>Merengue</item>
+        <item>Reguetón</item>
+        <item>Mariachi</item>
+        <item>Música de banda</item>
+        <item>Corridos</item>
+        <item>Punk</item>
+        <item>Anime</item>
+        <item>Flamenco</item>
+        <item>Bossa nova</item>
+        <item>Funk clásico</item>
+        <item>Música de videojuegos</item>
+        <item>Lo-fi</item>
+        <item>Tango</item>
+        <item>Música instrumental</item>
+        <item>Sonidos de la naturaleza</item>
+    </string-array>
     <!-- Pantalla de una lista -->
     <string name="mobile_playlist_back">Atrás</string>
     <string name="mobile_playlist_badge_live">EN VIVO</string>

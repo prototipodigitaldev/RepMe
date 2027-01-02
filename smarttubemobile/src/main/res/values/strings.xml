@@ -262,12 +262,44 @@
     <string name="mobile_msearch_albums">Albums</string>
     <string name="mobile_msearch_songs">Songs</string>
     <string name="mobile_msearch_song">Song</string>
-    <string name="mobile_msearch_cat_music">Music</string>
-    <string name="mobile_msearch_cat_podcasts">Podcasts</string>
-    <string name="mobile_msearch_cat_instrumental">Instrumental</string>
-    <string name="mobile_msearch_cat_relax">Relaxing music</string>
-    <string name="mobile_msearch_cat_nature">Nature sounds</string>
-    <string name="mobile_msearch_cat_focus">Focus music</string>
+    <string name="mobile_genres_error">Couldn\'t load. Check your connection</string>
+    <!-- Géneros que YouTube Music no tiene (como en RepMe para PC) y lo que se busca para llenarlos -->
+    <string-array name="mobile_genre_own_names">
+        <item>Salsa</item>
+        <item>Merengue</item>
+        <item>Reggaeton</item>
+        <item>Mariachi</item>
+        <item>Banda</item>
+        <item>Corridos</item>
+        <item>Punk</item>
+        <item>Anime</item>
+        <item>Flamenco</item>
+        <item>Bossa nova</item>
+        <item>Funk</item>
+        <item>Video games</item>
+        <item>Lo-fi</item>
+        <item>Tango</item>
+        <item>Instrumental</item>
+        <item>Nature</item>
+    </string-array>
+    <string-array name="mobile_genre_own_terms">
+        <item>Salsa</item>
+        <item>Merengue</item>
+        <item>Reggaeton</item>
+        <item>Mariachi</item>
+        <item>Banda music</item>
+        <item>Corridos</item>
+        <item>Punk</item>
+        <item>Anime</item>
+        <item>Flamenco</item>
+        <item>Bossa nova</item>
+        <item>Classic funk</item>
+        <item>Video game music</item>
+        <item>Lo-fi</item>
+        <item>Tango</item>
+        <item>Instrumental music</item>
+        <item>Nature sounds</item>
+    </string-array>
     <string name="mobile_song_video_mark">Video</string>
     <!-- Textos que estaban fijos en layouts y Java -->
     <string name="mobile_chapters">Chapters</string>

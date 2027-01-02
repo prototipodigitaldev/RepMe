@@ -313,7 +313,7 @@ final class MusicSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
 
     private final class RowHolder extends RecyclerView.ViewHolder {
         final TextView title;
-        final CardAdapter cards = new CardAdapter();
+        final MusicCardAdapter cards = new MusicCardAdapter(mCardSize, false, false, mListener);
 
         RowHolder(View v) {
             super(v);
@@ -322,73 +322,6 @@ final class MusicSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             list.setLayoutManager(new LinearLayoutManager(v.getContext(), LinearLayoutManager.HORIZONTAL, false));
             list.setRecycledViewPool(mCardPool);
             list.setAdapter(cards);
-        }
-    }
-
-    /** Tarjeta cuadrada de una lista o álbum (mismo diseño que las filas de la sección Música). */
-    private final class CardAdapter extends RecyclerView.Adapter<CardAdapter.Holder> {
-        List<Video> items = new ArrayList<>();
-
-        final class Holder extends RecyclerView.ViewHolder {
-            final ImageView thumb;
-            final TextView title;
-            final TextView subtitle;
-
-            Holder(View v) {
-                super(v);
-                thumb = v.findViewById(R.id.music_card_thumb);
-                title = v.findViewById(R.id.music_card_title);
-                subtitle = v.findViewById(R.id.music_card_subtitle);
-            }
-        }
-
-        @NonNull
-        @Override
-        public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            View view = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_music_card, parent, false);
-            final float density = parent.getResources().getDisplayMetrics().density;
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(mCardSize, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMarginEnd(Math.round(density * 10));
-            view.setLayoutParams(lp);
-            Holder holder = new Holder(view);
-            holder.thumb.getLayoutParams().height = mCardSize;
-            final float radius = density * 8;
-            holder.thumb.setOutlineProvider(new ViewOutlineProvider() {
-                @Override
-                public void getOutline(View v, Outline outline) {
-                    outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
-                }
-            });
-            holder.thumb.setClipToOutline(true);
-            return holder;
-        }
-
-        @Override
-        public void onBindViewHolder(@NonNull Holder holder, int position) {
-            final Video video = items.get(position);
-            holder.title.setText(video.getTitle());
-            holder.subtitle.setText(video.getSecondTitle());
-            Glide.with(holder.thumb)
-                    .load(video.getCardImageUrl())
-                    .override(mCardSize, mCardSize)
-                    .centerCrop()
-                    .diskCacheStrategy(DiskCacheStrategy.ALL)
-                    .into(holder.thumb);
-            holder.itemView.setOnClickListener(v -> mListener.onList(video));
-            holder.itemView.setOnLongClickListener(v -> {
-                mListener.onLongClick(video);
-                return true;
-            });
-        }
-
-        @Override
-        public void onViewRecycled(@NonNull Holder holder) {
-            Glide.with(holder.thumb).clear(holder.thumb);
-        }
-
-        @Override
-        public int getItemCount() {
-            return items.size();
         }
     }
 }
