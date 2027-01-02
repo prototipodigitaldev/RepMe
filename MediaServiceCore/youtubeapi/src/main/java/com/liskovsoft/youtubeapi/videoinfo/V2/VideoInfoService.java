@@ -4,6 +4,7 @@ import androidx.annotation.Nullable;
 
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
+import com.liskovsoft.youtubeapi.app.potokennp2.visitor.VisitorService;
 import com.liskovsoft.youtubeapi.common.helpers.AppClient;
 import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper;
 import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
@@ -62,6 +63,31 @@ public class VideoInfoService extends VideoInfoServiceBase {
         transformFormats(result);
 
         return result;
+    }
+
+    /**
+     * Datos para descargar con una sesión (visitorData) propia, sin tocar mUseAuth ni la sesión de la reproducción.
+     * Sin cuenta y sin applyFixesIfNeeded: eso solo agrega HLS, miniaturas y subtítulos, con más pedidos y con la
+     * sesión de la app. No vale para clientes «reel».
+     */
+    @Nullable
+    public VideoInfo getDownloadVideoInfo(AppClient client, String videoId, String visitorData) {
+        String query = VideoInfoApiHelper.getVideoInfoQuery(client, videoId, null, visitorData);
+        VideoInfo result = getVideoInfo(mVideoInfoApi.getVideoInfo(query, visitorData,
+                client.getUserAgent(), client.getInnerTubeName(), client.getClientVersion()), false);
+
+        if (result != null) {
+            result.setClient(client);
+            transformFormats(result); // las URL salen descifradas
+        }
+
+        return result;
+    }
+
+    /** Un visitorData recién pedido, o null. Bloquea. */
+    @Nullable
+    public String getNewVisitorData() {
+        return VisitorService.INSTANCE.getVisitorData();
     }
 
     public VideoInfo getAuthVideoInfo(String videoId, String clickTrackingParams) {

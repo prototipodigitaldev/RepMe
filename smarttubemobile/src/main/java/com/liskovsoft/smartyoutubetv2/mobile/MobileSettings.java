@@ -23,6 +23,7 @@ final class MobileSettings {
     private static final String KEY_AUDIO_LOW = "audio_quality_low";
     private static final String KEY_MUSIC_DATA_HEIGHT = "music_data_video_height";
     private static final String KEY_LAST_MUSIC = "last_music_song";
+    private static final String KEY_DOWNLOAD_SESSION = "download_visitor_data";
     // Última canción de Música (Video.toString); caché para no leer el disco cada vez que se muestra la barra
     private static String sLastMusic;
     private static boolean sLastMusicLoaded;
@@ -133,6 +134,16 @@ final class MobileSettings {
 
     static void setDataAutoplayOn(boolean on) {
         sDataAutoplayOn = on;
+    }
+
+    /** La sesión (visitorData) con la que funcionó la última descarga, o null. Las prefs ya quedan en memoria. */
+    static String getDownloadSession(Context context) {
+        return prefs(context).getString(KEY_DOWNLOAD_SESSION, null);
+    }
+
+    /** null la olvida. */
+    static void setDownloadSession(Context context, String visitorData) {
+        prefs(context).edit().putString(KEY_DOWNLOAD_SESSION, visitorData).apply();
     }
 
     private static SharedPreferences prefs(Context context) {

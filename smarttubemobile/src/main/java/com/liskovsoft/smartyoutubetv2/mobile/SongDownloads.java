@@ -44,6 +44,7 @@ final class SongDownloads {
     private static final AppClient CLIENT = AppClient.VISIONOS;
     private static final int CHUNK_BYTES = 1024 * 1024;
     private static final int TIMEOUT_MS = 20_000;
+    private static final int MAX_NEW_SESSIONS = 3; // por canción
     private static final String PART = ".part";
     private static final Pattern VALID_ID = Pattern.compile("[A-Za-z0-9_-]+");
     // Versión anterior: <videoId>.webm|.m4a suelto en la carpeta privada
@@ -82,10 +83,16 @@ final class SongDownloads {
     /** Fallo ya clasificado. */
     private static final class Failure extends Exception {
         final Result result;
+        final int http; // el código que respondió el audio; 0 si el fallo no es de HTTP
 
         Failure(Result result, String detail) {
+            this(result, detail, 0);
+        }
+
+        Failure(Result result, String detail, int http) {
             super(detail);
             this.result = result;
+            this.http = http;
         }
     }
 
@@ -94,6 +101,13 @@ final class SongDownloads {
         int itag;
         String extension;
         long length; // el anunciado en los datos del video; el que manda es el de Content-Range
+        long total; // el de Content-Range
+    }
+
+    /** La sesión con la que pide una canción. */
+    private static final class Session {
+        String visitorData; // null: la normal de la app
+        int asked; // sesiones nuevas ya pedidas
     }
 
     /** El id termina siendo nombre de archivo: nada que pueda salirse de la carpeta. */
@@ -474,8 +488,10 @@ final class SongDownloads {
         }
         deleteLeftovers(app); // .part y copias que dejó una app cerrada a media descarga
         SongStorage.deletePending(app);
-        Source source = fetch(videoId, 0);
-        final long total = probe(source);
+        Session session = new Session();
+        session.visitorData = MobileSettings.getDownloadSession(app);
+        Source source = openSource(app, videoId, 0, session);
+        final long total = source.total;
         Log.d(TAG, "Cliente " + CLIENT.name() + ", itag " + source.itag + ", total " + total + " bytes");
         // Durante un momento hay dos copias: la privada y la de Música
         if (dir(app).getUsableSpace() < 2 * total + CHUNK_BYTES) {
@@ -493,12 +509,12 @@ final class SongDownloads {
                     int code = connection.getResponseCode();
                     if (code != HttpURLConnection.HTTP_PARTIAL) {
                         Log.d(TAG, "HTTP " + code + " en el byte " + done);
-                        if (renewed) {
+                        if (renewed || code == 429) { // un 429 es un freno: no se insiste
                             throw httpFailure(code);
                         }
                         renewed = true; // una sola vez: la URL pudo vencer a media descarga
-                        Source fresh = fetch(videoId, source.itag);
-                        if (probe(fresh) != total) {
+                        Source fresh = openSource(app, videoId, source.itag, session);
+                        if (fresh.total != total) {
                             throw new Failure(Result.ERROR, "cambió el tamaño al renovar");
                         }
                         source = fresh;
@@ -536,9 +552,69 @@ final class SongDownloads {
         return source;
     }
 
+    /**
+     * Pide la pista y comprueba su último byte. Muchas sesiones nuevas de YouTube salen «malas» y responden 403 ahí
+     * (como en RepMe para PC): solo en ese caso se prueba con otra. Cualquier otro fallo, 429 incluido, corta.
+     */
+    private static Source openSource(Context app, String videoId, int itag, Session session)
+            throws Failure, IOException {
+        while (true) {
+            checkCancelled();
+            Source source;
+            try {
+                source = fetch(videoId, itag, session.visitorData);
+            } catch (Failure e) {
+                if (e.result == Result.BLOCKED) { // no se insiste, pero la próxima descarga no empieza con esta sesión
+                    MobileSettings.setDownloadSession(app, null);
+                }
+                throw e;
+            }
+            try {
+                source.total = probe(source);
+            } catch (Failure e) {
+                if (e.http != HttpURLConnection.HTTP_FORBIDDEN) {
+                    throw e;
+                }
+                MobileSettings.setDownloadSession(app, null);
+                checkCancelled();
+                String fresh = session.asked < MAX_NEW_SESSIONS ? newVisitorData(app) : null;
+                if (fresh == null) {
+                    throw e;
+                }
+                session.visitorData = fresh;
+                session.asked++;
+                Log.d(TAG, "403, sesión nueva " + session.asked + " de " + MAX_NEW_SESSIONS);
+                continue;
+            }
+            if (session.visitorData != null) {
+                MobileSettings.setDownloadSession(app, session.visitorData);
+            }
+            return source;
+        }
+    }
+
+    /** null si YouTube no la da; un corte de red se deja pasar para que termine en NO_NETWORK. */
+    @Nullable
+    private static String newVisitorData(Context app) throws Failure {
+        try {
+            String visitorData = VideoInfoService.instance().getNewVisitorData();
+            if (visitorData == null && !isConnected(app)) {
+                throw new Failure(Result.NO_NETWORK, "sin conexión");
+            }
+            return visitorData;
+        } catch (RuntimeException e) {
+            if (isNetworkError(e) || !isConnected(app)) {
+                throw e;
+            }
+            return null;
+        }
+    }
+
     /** Pide los datos del video y elige la pista de audio. Con itag distinto de 0 solo vale esa misma. */
-    private static Source fetch(String videoId, int itag) throws Failure {
-        VideoInfo info = VideoInfoService.instance().getVideoInfo(CLIENT, videoId, null);
+    private static Source fetch(String videoId, int itag, String visitorData) throws Failure {
+        VideoInfoService service = VideoInfoService.instance();
+        VideoInfo info = visitorData != null ? service.getDownloadVideoInfo(CLIENT, videoId, visitorData)
+                : service.getVideoInfo(CLIENT, videoId, null);
         if (info == null) {
             throw new Failure(Result.ERROR, "sin respuesta de YouTube");
         }
@@ -631,7 +707,7 @@ final class SongDownloads {
 
     private static Failure httpFailure(int code) {
         boolean refused = code == 403 || code == 429;
-        return new Failure(refused ? Result.BLOCKED : Result.ERROR, "HTTP " + code);
+        return new Failure(refused ? Result.BLOCKED : Result.ERROR, "HTTP " + code, code);
     }
 
     /** Al cortarse la red, Android tarda un momento en darse por desconectado: la excepción lo dice antes. */

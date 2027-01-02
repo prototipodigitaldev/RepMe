@@ -11,9 +11,22 @@ public class VideoInfoApiHelper {
     }
 
     /**
+     * Para descargas: el cuerpo lleva el visitorData recibido, el mismo que va en la cabecera.
+     */
+    static String getVideoInfoQuery(AppClient client, String videoId, String clickTrackingParams, String visitorData) {
+        return createQueryBuilder(client, videoId, clickTrackingParams, client == AppClient.GEO)
+                .setVisitorData(visitorData)
+                .build();
+    }
+
+    /**
      * NOTE: enableGeoFix - Should use protobuf to bypass geo blocking.
      */
     private static String createCheckedQuery(AppClient client, String videoId, String clickTrackingParams, boolean enableGeoFix) {
+        return createQueryBuilder(client, videoId, clickTrackingParams, enableGeoFix).build();
+    }
+
+    private static QueryBuilder createQueryBuilder(AppClient client, String videoId, String clickTrackingParams, boolean enableGeoFix) {
         // Important: use only for the clients that don't support auth.
         // Otherwise, google suggestions and history won't work (visitor data bug)
         return new QueryBuilder(client)
@@ -23,7 +36,6 @@ public class VideoInfoApiHelper {
                 .setLivingRoomPoTokenId(PoTokenGate.getLivingRoomPoTokenId(client))
                 .setVisitorData(PoTokenGate.getVisitorData(client))
                 .setReloadPlaybackToken(ReloadPlaybackGate.getToken(videoId))
-                .enableGeoFix(enableGeoFix) // may break other functionality
-                .build();
+                .enableGeoFix(enableGeoFix); // may break other functionality
     }
 }
